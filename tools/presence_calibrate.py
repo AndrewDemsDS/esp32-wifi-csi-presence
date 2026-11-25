@@ -1,7 +1,7 @@
 """Calibrate the board's model to the room as it is right now, on the laptop.
 
 Run from the project folder, with the board in place and the room empty:
-  mkdir -p data/presence/calib && python tools/capture_wifi.py data/presence/calib/<name>.csv   (1 min, Ctrl+C)
+  mkdir -p data/presence/calib && python tools/capture_wifi.py data/presence/calib/<name>.csv   (2 min, Ctrl+C)
   python tools/presence_calibrate.py data/presence/calib/<name>.csv
   sh tools/ota.sh                                                (send it to the board)
 
