@@ -23,7 +23,7 @@ import presence_features as pf
 
 DATA_FOLDER = "data/presence"
 HEADER_FILE = "presence/include/presence_model.h"
-DEPTH = 4  # best all-round depth when the baseline is fresh (measured 2026-11-25)
+DEPTH = 2  # three readable rules, and the most tolerant of a baseline a few minutes old
 LABELS = ["EMPTY", "STILL", "MOVING"]
 
 # The training windows, with the first 8 s and the last 3 s of each block dropped (as in
@@ -37,10 +37,7 @@ block_end = table.groupby(block)["t_ms"].transform("max")
 table = table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)].copy()
 
 # Shift each session by the median of its own EMPTY windows.
-for f in files:
-    rows = table["session"] == f
-    empty_level = table.loc[rows & (table["label"] == 0), pf.FEATURES].median()
-    table.loc[rows, pf.FEATURES] = table.loc[rows, pf.FEATURES] - empty_level
+table = pf.calibrate(table)
 
 model = DecisionTreeClassifier(max_depth=DEPTH, random_state=0)
 model.fit(table[pf.FEATURES].values, table["label"].values)

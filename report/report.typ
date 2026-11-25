@@ -2,9 +2,11 @@
 #let N = json("../results/numbers.json")
 #let pct(x) = str(calc.round(x * 100)) + " %"
 #let board = N.models.at(N.board_model)
-#let names = ("tree_d2": "Decision tree, depth 2", "tree_d3": "Decision tree, depth 3 (on the board)",
+#let names = ("tree_d2": "Decision tree, depth 2 (on the board)", "tree_d3": "Decision tree, depth 3",
   "tree_d5": "Decision tree, depth 5", "forest": "Random forest, 10 trees", "svm": "SVM (SVC)", "knn": "k-NN, k = 3")
 #let home = N.sessions.filter(s => s.contains("home")).len()
+#let gain = N.calibration_gain
+#let num(x, d: 2) = str(calc.round(x, digits: d))
 
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2cm), numbering: "1")
 #set text(font: "Libertinus Serif", size: 10.5pt)
@@ -19,10 +21,15 @@
 
 = Goal
 
-The project shows on the board's own screen whether a room is EMPTY, has someone STILL (sitting)
-or has someone MOVING (walking), with no camera and nothing worn on the body. It uses one LilyGO
-T-Beam Supreme (ESP32-S3) and nothing else. The idea: a person between the board and the router
-changes the Wi-Fi channel, and the chip reports that change as channel state information (CSI).
+The project shows on the board's own screen whether the area between the board and the laptop
+is EMPTY, has someone STILL (sitting) or has someone MOVING (walking), with no camera and nothing
+worn on the body. It uses one LilyGO T-Beam Supreme (ESP32-S3) and the laptop's Wi-Fi hotspot.
+The idea: a person near the path between the laptop and the board changes the Wi-Fi channel, and
+the chip reports that change as channel state information (CSI).
+
+EMPTY means nobody in that sensing zone. A person sitting still off to the side does not change
+the path, so the board shows EMPTY for them too. Movement changes the channel much more and is
+seen further away, even through a wall (see the two tests at the end of the results).
 
 Following the course plan, I recorded my own timestamped dataset, compared six models on data
 the models had not seen, and ran the best one live on the board. Code and data are in the
@@ -33,11 +40,12 @@ GitHub repository.
 The board joins a Wi-Fi hotspot on the laptop (2.4 GHz, WPA2) and sends 20 pings a second to it.
 Each reply gives one CSI frame: the amplitude of 64 subcarriers (sub-frequencies of the channel)
 and the RSSI (signal strength). The firmware is C++ on the Arduino core with PlatformIO, as in the
-labs. CSI is not available from stock MicroPython. The laptop and board are 2 to 3 m apart.
+labs. CSI is not available from stock MicroPython. The laptop and board are 2 to 3 m apart. A new
+model reaches the board over the hotspot with ArduinoOTA, so the board can stay on its charger.
 
 The person presses the BOOT button to change the label (EMPTY, STILL, MOVING) shown on the screen,
 and the label is saved with every frame. A session is about three minutes with one block of each
-class. The dataset has #N.sessions.len() sessions (#home at home, #(N.sessions.len() - home) in the demo room),
+class. The training set has #N.sessions.len() sessions (#home at home, #(N.sessions.len() - home) in the demo room),
 #N.frames frames at about 19 per second (#N.minutes minutes). Each row of the CSV file is
 `t_ms, rssi, label, a0 ... a63`.
 
@@ -56,10 +64,25 @@ the last 3 s of each block, because the person is still walking out or sitting d
 This leaves #N.windows_used windows: #N.windows_per_class.at(0) EMPTY, #N.windows_per_class.at(1) STILL and
 #N.windows_per_class.at(2) MOVING.
 
+== Calibration to the empty room
+
+With nobody in the room, the features are not the same in every session. The subcarrier spread f1
+of an empty room ranged from #num(calc.min(..N.empty_f1)) to #num(calc.max(..N.empty_f1)), and it follows the signal
+strength: across the #N.empty_f1.len() labelled sessions the correlation between the RSSI and the
+empty-room f1 is #num(N.rssi_corr). A weak signal is noisier. In the demo room the board receives the
+laptop at about #str(calc.round(N.rssi_demo_today)) dBm, the weakest of all sessions, and there a fixed
+threshold read the empty room as STILL. The hotspot also has to share channel 1 with the university
+Wi-Fi, which adds traffic, though I did not test this.
+
+So every session is shifted by its own empty-room level, the median of its EMPTY windows, and
+the model learns "how far above the empty room". Before use, I record one minute of the empty
+room, and `tools/presence_calibrate.py` adds that level to every threshold of the tree
+($f - b <= t$ is $f <= t + b$). The board code stays the same and only the header changes.
+
 = Models and results
 
 I compared the models from lectures 14 and 15 (random forest, SVM, k-NN) with single decision
-trees. The split is by whole sessions: the last #N.test_sessions.len() sessions (#N.test_sessions.join(", "))
+trees, all on the calibrated features. The split is by whole sessions: the last #N.test_sessions.len() sessions (#N.test_sessions.join(", "))
 are the test set, the rest train. A random split of windows would put near copies of the
 same moment in train and test. As a second check, leave-one-session-out uses every session as the
 test set once.
@@ -79,53 +102,75 @@ taught. It is one tree of the random forest from lecture 14, which is many trees
   0.5 s. emlearn writes a tree as a C header of plain if/else tests: no library, no stored data.
   k-NN would have to keep the training windows on the board and measure the distance to all of
   them each time. An SVM would need its support vectors and kernel maths in C.
-+ *It is as accurate as the taught models.* The tree is within a few points of the others, and the
-  depth-3 tree is among the best on leave-one-session-out (#pct(board.loso)), above the SVM
-  (#pct(N.models.svm.loso)), the forest (#pct(N.models.forest.loso)) and k-NN (#pct(N.models.knn.loso)). The
-  differences between the top models are small with only #N.sessions.len() sessions, so I do not claim a tree is
-  better, only that it loses nothing.
-+ *I can read it and explain it.* The rules are printed at the top of `presence_model.h`. In
-  words: a steady RSSI and a small spread across the subcarriers means EMPTY, a large spread of both
-  means MOVING, and in between the frame-to-frame change separates STILL from EMPTY. These
-  tests match what a person does to the channel, and a neural network or an SVM would not
-  give me rules to check.
++ *It is close to the taught models.* On the held-out sessions the depth-2 tree scores
+  #pct(board.accuracy), about the same as the SVM (#pct(N.models.svm.accuracy)). On
+  leave-one-session-out it scores #pct(board.loso), a few points below k-NN (#pct(N.models.knn.loso)),
+  the forest (#pct(N.models.forest.loso)) and the SVM (#pct(N.models.svm.loso)). With only
+  #N.sessions.len() sessions these differences are small, and the vote on the board narrows them.
++ *I can read it and explain it.* The whole tree is three questions, with thresholds above the
+  empty-room level: f1 at most #num(N.rules.yes.above_empty) above the empty room is EMPTY, up to
+  #num(N.rules.above_empty) above is STILL, and beyond that a large RSSI spread (f2 more than
+  #num(N.rules.no.above_empty) above) means MOVING. These tests match what a person does to the
+  channel, and an SVM or a neural network would not give me rules to check.
 
-The depth is the one setting. Depth 5 fits the training sessions more closely but drops to
-#pct(N.models.tree_d5.loso) on leave-one-session-out, so it learns the sessions and not the people.
-Depth 2 scores about the same as depth 3 on the two test sessions, and I took depth 3 because it
-scores best or near best on leave-one-session-out, which uses every session as a test set. The board tree is trained on all
-sessions and exported with emlearn.
+The depth is the one setting. Depth 5 and the forest score higher, but their extra branches
+include rules with no physical meaning, such as "f1 far above the empty room means EMPTY", which
+fit single sessions. Depth 2 also copes best with a calibration minute recorded a while before.
+The board tree is trained on all sessions and written as C by emlearn.
 
 #figure(
   table(columns: 4, align: center,
     table.header[*true \\ predicted*][*EMPTY*][*STILL*][*MOVING*],
     ..range(3).map(i => (([EMPTY], [STILL], [MOVING]).at(i), ..N.confusion.at(i).map(str))).flatten()),
-  caption: [Confusion matrix of the depth-3 tree on the test sessions. Recall: EMPTY
+  caption: [Confusion matrix of the depth-2 tree on the test sessions. Recall: EMPTY
   #pct(N.recall.at(0)), STILL #pct(N.recall.at(1)), MOVING #pct(N.recall.at(2)).])
 
-MOVING and EMPTY are found well. STILL is the weak class: a person sitting barely changes the channel,
-so those windows are often called EMPTY or MOVING.
+On these demo-room sessions EMPTY and STILL are found well, and a third of the MOVING windows are
+called STILL: with the weak signal in that room, walking spreads the subcarriers less than at home.
+
+What the calibration does is easiest to see with the vote on, leaving one session out at a time.
+Without calibration the depth-2 tree finds EMPTY #pct(gain.raw.recall.at(0)) and STILL
+#pct(gain.raw.recall.at(1)) of the time, with calibration EMPTY #pct(gain.calibrated.recall.at(0)) and STILL
+#pct(gain.calibrated.recall.at(1)). Overall it is about even (#pct(gain.raw.accuracy) and
+#pct(gain.calibrated.accuracy)). It moves the errors from a noisy empty room to a very still person,
+and it helps most in rooms the model has not seen (next section).
 
 == A room the model never saw
 
-The tree trained on all sessions was also scored on #N.unseen.len() recordings from another room
-(#N.unseen.map(u => u.file).join(", ")), #N.unseen.map(u => u.windows).sum() windows in total:
+The tree trained on all sessions was also scored on #N.unseen.len() sessions it never trained on,
+three from another room and one more from the demo room (#N.unseen.map(u => u.file).join(", ")),
+#N.unseen.map(u => u.windows).sum() windows in total, each calibrated on its own EMPTY block:
 #pct(N.unseen_raw) correct for single predictions. A single prediction (every 0.5 s) can be wrong,
 so the board shows the most common class of its last 9 predictions. This lifts the score to
-#pct(N.unseen_voted). A short calibration session in the room, added to the training data, helps further.
+#pct(N.unseen_voted). The same tree without calibration reaches #pct(N.unseen_voted_uncalibrated) on these sessions.
+
+== Two tests at the edge of the sensing zone
+
+- *Someone walking in the corridor, room empty.* For #N.corridor_shown.len() recordings of three minutes
+  each I walked in the corridor outside the closed door. The screen showed EMPTY
+  #pct(N.corridor_shown.at(0).at(0)) and #pct(N.corridor_shown.at(1).at(0)) of the time, STILL most of the
+  rest. Wi-Fi goes through the wall, so moving close to the door can show as presence.
+- *Someone sitting still 2 m behind the board.* Behind the board, off the path to the laptop,
+  the screen showed EMPTY #pct(N.behind_shown.at(0)) of the time. A still person is only seen near
+  the path between the laptop and the board.
 
 = On the board
 
 The board computes the four features of every window, calls the tree and shows the voted class
 on the SH1106 screen together with the BOOT label, the frame count, the RSSI and the motion
-feature. It joins the hotspot again by itself about 9 s after a hotspot restart.
+feature. It joins the hotspot again by itself about 9 s after a hotspot restart. A new model
+(after a calibration minute) is uploaded over the hotspot in about 20 s with `tools/ota.sh`.
 
 = Limits
 
-- Few sessions (#N.sessions.len()), and the model learns the path between the board and the router. A new room or a moved board needs a short
-  recording and retraining.
+- Few sessions (#N.sessions.len()) and one person. The model learns the path between the laptop and the board,
+  so a moved board needs a new calibration minute.
+- The calibration minute must be recent and the room empty during it. A baseline from an earlier
+  session can make things worse, and at a demo it has to be recorded before the audience comes in.
+- Movement is seen through walls and off to the side, a still person only near the path.
 - A cable or metal object next to the board changes the amplitude by itself and was seen as false movement.
-- STILL stays the hardest class. More data and more windows per person would help most.
+- STILL stays the hardest class. A stronger signal (board closer to the laptop) and more data
+  would help most.
 - Pre-trained models and public datasets were not used for training. A public ESP32 CSI set was
   tried as extra data and lowered the score, so it is left out.
 
@@ -134,7 +179,9 @@ feature. It joins the hotspot again by itself about 9 s after a hotspot restart.
 ```
 sh tools/hotspot.sh                      # laptop hotspot the board joins
 python tools/capture_wifi.py ...         # record a session to data/presence/
-python tools/presence_train.py           # compare models (EXPORT = True: board model)
+python tools/presence_train.py           # compare models
+python tools/presence_calibrate.py ...   # board model from an empty-room minute
+sh tools/ota.sh                          # upload it over the hotspot
 python tools/presence_numbers.py         # numbers and plot for this report
 typst compile --root . report/report.typ   # this report
 ```

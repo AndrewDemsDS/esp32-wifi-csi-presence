@@ -1,24 +1,22 @@
-"""Compare models for EMPTY / STILL / MOVING and export the best one for the board.
+"""Compare models for EMPTY / STILL / MOVING on the recorded sessions.
 
 Run from the project folder:  python tools/presence_train.py
-Set DATA_FOLDER to "data/presence" for the real recordings, and EXPORT = True to write the
-model to presence/include/presence_model.h. The scores go to results/presence_models.csv.
+Set DATA_FOLDER to "data/presence" for the real recordings. The scores go to
+results/presence_models.csv. The board model is written by tools/presence_calibrate.py, which
+also moves it to the empty-room level of the room it will run in.
 "From: deck N slide M" = the Blackboard slides "EPL428 - N ....pdf", page M.
 """
 import glob
 import os
 import pandas as pd
-from sklearn.tree import DecisionTreeClassifier, export_text
+from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn import svm
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.metrics import accuracy_score, f1_score, confusion_matrix
-import emlearn
 import presence_features as pf
 
 DATA_FOLDER = "data/presence"  # real sessions, "data/presence/sample" for the fake ones
-EXPORT = False                        # True: also write the best model for the board
-HEADER_FILE = "presence/include/presence_model.h"
 LABELS = ["EMPTY", "STILL", "MOVING"]
 
 # NEW: glob.glob (Python standard library) lists every .csv file in the folder, so a new
@@ -35,6 +33,7 @@ block_start = table.groupby(block)["t_ms"].transform("min")
 block_end = table.groupby(block)["t_ms"].transform("max")
 table = table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)]
 print(len(table), "windows after dropping the start and end of each block")
+table = pf.calibrate(table)  # every session shifted by its own empty-room level
 
 # Train/test split, 80/20. From: deck 15 slide 7, train_test_split(X, y, test_size=0.2).
 # NEW: the split is over the session files, not train_test_split over the windows: windows
@@ -95,29 +94,3 @@ os.makedirs("results", exist_ok=True)
 pd.DataFrame(results, columns=["model", "accuracy", "f1", "loso_accuracy"]).to_csv(
     "results/presence_models.csv", index=False)
 print("\nbest board model by leave-one-session-out:", best_name)
-
-if EXPORT:
-    # Train the best model again on all windows, then write it as C code for the board.
-    model = models[best_name]
-    model.fit(table[pf.FEATURES].values, table["label"].values)
-    # NEW: emlearn (in the course .venv, the course only uses its MicroPython build). The CSI
-    # code needs esp_wifi in C, so the model must be C too, and emlearn writes it as a header.
-    # method="inline" writes each tree as plain if/else code. dtype="float" keeps the
-    # thresholds as decimals (the default rounds them to whole numbers, and the features are
-    # small decimals like 0.4). The header has
-    # int32_t presence_model_predict(const float *features, int32_t features_length).
-    emlearn.convert(model, method="inline", dtype="float").save(file=HEADER_FILE, name="presence_model")
-    if best_name.startswith("tree"):
-        # NEW: export_text (scikit-learn) writes the same tree as readable rules. They go on
-        # top of the header, so the numbers in the C code have names and an explanation.
-        rules = export_text(model, feature_names=pf.FEATURES, class_names=LABELS)
-        with open(HEADER_FILE) as f:
-            code = f.read()
-        with open(HEADER_FILE, "w") as f:
-            f.write("// Made by tools/presence_train.py, do not edit. The numbers are thresholds the\n")
-            f.write("// decision tree learned from the recorded sessions. features[0..3] = f0..f3,\n")
-            f.write("// return 0 EMPTY, 1 STILL, 2 MOVING. The same tree as rules:\n")
-            for line in rules.splitlines():
-                f.write("// " + line + "\n")
-            f.write(code)
-    print("exported", best_name, "to", HEADER_FILE)

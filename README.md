@@ -35,11 +35,13 @@ report/       the report and its source
 
 1. Start a 2.4 GHz WPA2 hotspot (`sh tools/hotspot.sh` on Linux) and put its name and password
    in `presence/include/secrets.h` (copy `secrets.h.example`).
-2. Build and upload from `presence/` with `pio run -t upload`.
-3. Keep the board 2 to 3 m from the hotspot. The screen shows the prediction.
+2. Build and upload from `presence/` with `pio run -t upload` (the first time over USB, after
+   that `sh tools/ota.sh` uploads over the hotspot).
+3. Keep the board 2 to 3 m from the hotspot. With nobody in the room, record one minute and run
+   `python tools/presence_calibrate.py` on it, then `sh tools/ota.sh`. The screen shows the prediction.
 
-To record your own data and retrain, follow [presence/RECORDING.md](presence/RECORDING.md), then
-run `python tools/presence_train.py` and upload again.
+To record your own data, follow [presence/RECORDING.md](presence/RECORDING.md).
+`python tools/presence_train.py` compares the models.
 
 ## Code from the course
 

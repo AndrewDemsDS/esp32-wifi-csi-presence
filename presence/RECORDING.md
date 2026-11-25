@@ -83,17 +83,11 @@ model has never seen.
 
 ## Training and upload
 
-At the top of `tools/presence_train.py` set `DATA_FOLDER = "data/presence"` (the real
-recordings, not the fake ones in `sample/`) and `EXPORT = True`. Then:
-
-```
-python tools/presence_train.py
-cd presence && pio run -t upload
-```
-
-The script prints the model comparison and writes `presence/include/presence_model.h`. After
-the upload the "model" line on the screen shows the live prediction: the class that came up
-most often in the last 9 predictions (4.5 s), so it takes a few seconds to follow a change.
+`python tools/presence_train.py` compares the models on the recorded sessions. The board model
+comes from `tools/presence_calibrate.py`, which trains the depth-2 tree and moves it to the
+empty-room level of the room it will run in (see "Demo day" below). Then `sh tools/ota.sh`.
+The "model" line on the screen shows the class that came up most often in the last 9
+predictions (4.5 s), so it takes a few seconds to follow a change.
 
 ## Upload over Wi-Fi (OTA)
 
