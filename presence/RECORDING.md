@@ -155,3 +155,6 @@ Distance = laptop to board in metres. Who = the people in the room during STILL 
 | s11_ |  |  | B |  |  |  |
 | s12_ |  |  | C |  |  |  |
 | s13_demo |  |  | A |  |  | calibration |
+| s15_demo to s20_demo | 2026-11-25 | demo | A, B, C, A, B, C | 2 to 3 | 1 | board on a charger, hotspot on channel 1 |
+| test/s21_test | 2026-11-25 | demo | A | 2 to 3 | 1 | unseen test of the retrained model |
+| empty/e01 to e03 | 2026-11-25 | demo | EMPTY only | 2 to 3 | 0 | room empty, one person walking in the corridor the whole time |
