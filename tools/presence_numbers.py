@@ -19,8 +19,8 @@ from sklearn.metrics import accuracy_score, f1_score, confusion_matrix
 import presence_features as pf
 
 TRAIN_FOLDER = "data/presence"
-TEST_FILES = ["data/presence/test/s10_room2.csv", "data/presence/test/s11_room2.csv",
-              "data/presence/test/s12_room2.csv"]
+TEST_FILES = ["data/presence/test/s14_room2.csv", "data/presence/test/s15_room2.csv",
+              "data/presence/test/s16_room2.csv"]
 PLOT_SESSION = "data/presence/s07_demo.csv"
 VOTES = 9  # same as VOTES in presence/src/main.cpp
 LABELS = ["EMPTY", "STILL", "MOVING"]

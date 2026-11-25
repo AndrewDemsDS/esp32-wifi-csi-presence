@@ -140,22 +140,12 @@ If "frames" stops or grows slowly:
 
 Distance = laptop to board in metres. Who = the people in the room during STILL and MOVING.
 
-| File | Date | Room | Order | Distance | Who | Notes |
+| File | Date | Room | Blocks | Distance | Who | Notes |
 |---|---|---|---|---|---|---|
-| s01_ |  |  | A |  |  |  |
-| s02_ |  |  | B |  |  |  |
-| s03_ |  |  | C |  |  |  |
-| s04_ |  |  | A |  |  |  |
-| s05_ |  |  | B |  |  |  |
-| s06_ |  |  | C |  |  |  |
-| s07_ |  |  | A |  |  |  |
-| s08_ |  |  | B |  |  |  |
-| s09_ |  |  | C |  |  |  |
-| s10_ |  |  | A |  |  |  |
-| s11_ |  |  | B |  |  |  |
-| s12_ |  |  | C |  |  |  |
-| s13_demo |  |  | A |  |  | calibration |
-| s15_demo to s20_demo | 2026-11-25 | demo | A, B, C, A, B, C | 2 to 3 | 1 | board on a charger, hotspot on channel 1 |
-| test/s21_test | 2026-11-25 | demo | A | 2 to 3 | 1 | unseen test of the retrained model |
+| s01_home to s06_home | 2026-11-18 | home | A, A, C, B, A, C | 2 to 3 | 1 | first real sessions |
+| s07_demo | 2026-11-19 | demo | B | 2 to 3 | 1 | first demo-room session |
+| s08_demo to s13_demo | 2026-11-25 | demo | A, B, C, A, B, C | 2 to 3 | 1 | board on a charger, hotspot on channel 1, s08 has a noisy EMPTY block |
+| test/s14_room2 to s16_room2 | 2026-11-20 | room 2 | A, C, B | 2 to 3 | 1 | a room the model never trained on |
+| test/s17_demo | 2026-11-25 | demo | A | 2 to 3 | 1 | unseen test of the retrained model |
+| test/s18_still_behind | 2026-11-25 | demo | STILL only, 60 s | 2 to 3 | 1 | sitting still about 2 m behind the board, outside the laptop-board path: read as EMPTY 92 % (the label column is not used) |
 | empty/e01 to e03 | 2026-11-25 | demo | EMPTY only | 2 to 3 | 0 | room empty, one person walking in the corridor the whole time |
-| test/s22_still_behind | 2026-11-25 | demo | STILL only, 60 s | 2 to 3 | 1 | sitting still about 2 m behind the board, outside the laptop-board path: read as EMPTY 92 % (the label column is not used) |
