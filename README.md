@@ -5,8 +5,8 @@ Course project for EPL428 IoT Programming (University of Cyprus, fall 2026).
 A LilyGO T-Beam Supreme (ESP32-S3) tells whether a room is EMPTY, someone is sitting STILL, or
 someone is MOVING. It uses no camera and nothing worn on the body. The board pings a Wi-Fi hotspot
 20 times a second and reads the channel state information (CSI) of each reply: the amplitude of
-64 subcarriers. A person in the room changes those amplitudes. A small decision tree on the
-board turns them into one of the three classes and shows it on the screen.
+64 subcarriers. A person in the room changes those amplitudes. A small random forest (10 trees)
+on the board turns them into one of the three classes and shows it on the screen.
 
 ## Results
 

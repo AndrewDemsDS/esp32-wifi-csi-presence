@@ -27,7 +27,7 @@ TEST_FILES = ["data/presence/test/s14_room2.csv", "data/presence/test/s15_room2.
 CORRIDOR_FILES = ["data/presence/empty/e01.csv", "data/presence/empty/e02.csv"]
 CALIB_FILE = "data/presence/empty/e03.csv"
 BEHIND_FILE = "data/presence/test/s18_still_behind.csv"
-PLOT_SESSION = "data/presence/s07_demo.csv"
+PLOT_SESSION = "data/presence/s11_demo.csv"  # demo room, 2026-11-25, EMPTY then STILL then MOVING
 VOTES = 9  # same as VOTES in presence/src/main.cpp
 LABELS = ["EMPTY", "STILL", "MOVING"]
 
@@ -64,21 +64,31 @@ models = {
     "tree_d2": DecisionTreeClassifier(max_depth=2, random_state=0),
     "tree_d3": DecisionTreeClassifier(max_depth=3, random_state=0),
     "tree_d5": DecisionTreeClassifier(max_depth=5, random_state=0),
-    "forest": RandomForestClassifier(n_estimators=10, max_depth=5, random_state=0),
+    "forest": RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0),
     "svm": svm.SVC(),
     "knn": KNeighborsClassifier(n_neighbors=3),
 }
-BOARD = "tree_d2"  # the tree the board runs (depth 2, see presence/include/presence_model.h)
+BOARD = "forest"  # the board runs this forest (10 trees, depth 3, see presence/include/presence_model.h)
+
+
+def board_predict(model, X):
+    # The board's C code (emlearn) lets every tree vote once and takes the class with the most
+    # votes, the lowest class on a tie. scikit-learn's predict() averages probabilities instead,
+    # which differs on a few windows, so the board's numbers are computed the board's way.
+    if not hasattr(model, "estimators_"):
+        return model.predict(X)
+    votes = np.stack([tree.predict(X) for tree in model.estimators_]).astype(int)
+    return np.stack([(votes == c).sum(axis=0) for c in range(3)], axis=1).argmax(axis=1)
 
 scores = {}
 for name, clf in models.items():
     clf.fit(train[pf.FEATURES].values, train["label"].values)
-    pred = clf.predict(test[pf.FEATURES].values)
+    pred = board_predict(clf, test[pf.FEATURES].values)
     true_all, pred_all = [], []
     for f in files:
         others, held = table[table["session"] != f], table[table["session"] == f]
         clf.fit(others[pf.FEATURES].values, others["label"].values)
-        true_all += list(held["label"]); pred_all += list(clf.predict(held[pf.FEATURES].values))
+        true_all += list(held["label"]); pred_all += list(board_predict(clf, held[pf.FEATURES].values))
     scores[name] = {"accuracy": accuracy_score(test["label"], pred),
                     "f1": f1_score(test["label"], pred, average="macro"),
                     "loso": accuracy_score(true_all, pred_all)}
@@ -87,24 +97,28 @@ for name, clf in models.items():
 
 
 
-def loso_voted(tab, depth=2):
-    # Leave one session out with the board tree, scored after the vote: overall and per class.
+def loso_voted(tab, scored=None):
+    # Leave one session out with the board model, scored after the vote: overall and per class.
+    # scored: only these sessions count (all of them when None).
     hits, totals = np.zeros(3), np.zeros(3)
-    for f in files:
+    for f in (scored or files):
         others, held = tab[tab["session"] != f], tab[tab["session"] == f]
-        tree = DecisionTreeClassifier(max_depth=depth, random_state=0)
-        tree.fit(others[pf.FEATURES].values, others["label"].values)
-        shown = np.array(vote(list(tree.predict(held[pf.FEATURES].values))))
+        model = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0)
+        model.fit(others[pf.FEATURES].values, others["label"].values)
+        shown = np.array(vote(list(board_predict(model, held[pf.FEATURES].values))))
         for c in range(3):
             hits[c] += (shown[held["label"].values == c] == c).sum()
             totals[c] += (held["label"].values == c).sum()
     return {"accuracy": float(hits.sum() / totals.sum()), "recall": (hits / totals).tolist()}
 
 
-# What the calibration gains: the same depth-2 tree on raw and on calibrated features.
+# What the calibration gains: the same forest on raw and on calibrated features.
 calibration_gain = {"raw": loso_voted(uncalibrated), "calibrated": loso_voted(table)}
+# The same, counting only the sessions recorded in the demo room on 2026-11-25 (s08 to s13).
+DEMO_DAY = [f for f in files if "demo" in f and "s07" not in f]
+calibration_gain_demo = {"raw": loso_voted(uncalibrated, DEMO_DAY), "calibrated": loso_voted(table, DEMO_DAY)}
 
-# The board tree trained on all sessions, scored on sessions it has not seen. Each test session
+# The board forest trained on all sessions, scored on sessions it has not seen. Each test session
 # is shifted by its own EMPTY block, as a calibration minute in that room would do.
 clf = models[BOARD].fit(X, y)
 unseen = []
@@ -112,16 +126,18 @@ for f in TEST_FILES:
     if not os.path.exists(f):
         continue
     t = pf.calibrate(trim(pf.window_table([f])))
-    pred = list(clf.predict(t[pf.FEATURES].values))
+    pred = list(board_predict(clf, t[pf.FEATURES].values))
     unseen.append({"file": os.path.basename(f), "windows": len(t),
                    "raw": accuracy_score(t["label"], pred),
                    "voted": accuracy_score(t["label"], vote(pred))})
 # The same tree without calibration, on the same sessions, for comparison.
-plain = DecisionTreeClassifier(max_depth=2, random_state=0).fit(uncalibrated[pf.FEATURES].values, y)
+plain = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0).fit(uncalibrated[pf.FEATURES].values, y)
 plain_hits = 0
-for f in TEST_FILES:
+for u, f in zip(unseen, TEST_FILES):
     t = trim(pf.window_table([f]))
-    plain_hits += (np.array(vote(list(plain.predict(t[pf.FEATURES].values)))) == t["label"].values).sum()
+    right = (np.array(vote(list(board_predict(plain, t[pf.FEATURES].values)))) == t["label"].values).sum()
+    u["voted_uncalibrated"] = float(right / len(t))
+    plain_hits += right
 total = sum(u["windows"] for u in unseen)
 unseen_voted_uncalibrated = float(plain_hits / total)
 unseen_raw = sum(u["raw"] * u["windows"] for u in unseen) / total if total else None
@@ -135,7 +151,7 @@ def shown_share(path):
     # Share of the screen time (after the vote) for each class, label column ignored.
     w = pf.session_windows(pf.load_session(path), keep_mixed=True)
     w = w[w["t_ms"] - w["t_ms"].iloc[0] >= 5000]  # the first 5 s settle
-    shown = np.array(vote(list(clf.predict((w[pf.FEATURES] - baseline).values))))
+    shown = np.array(vote(list(board_predict(clf, (w[pf.FEATURES] - baseline).values))))
     return [float((shown == c).mean()) for c in range(3)]
 
 
@@ -152,19 +168,6 @@ for f in files + TEST_FILES:
 rssi_corr = float(np.corrcoef(empty_rssi, empty_f1)[0, 1])
 
 
-def rules(node=0):
-    # The board tree as nested questions, thresholds above the empty-room level. Branches that
-    # give the same class on both sides are merged.
-    tree = clf.tree_
-    if tree.feature[node] < 0:
-        return LABELS[int(tree.value[node].argmax())]
-    yes, no = rules(tree.children_left[node]), rules(tree.children_right[node])
-    if yes == no and isinstance(yes, str):
-        return yes
-    return {"feature": pf.FEATURES[tree.feature[node]], "above_empty": float(tree.threshold[node]),
-            "yes": yes, "no": no}
-
-
 numbers = {
     "sessions": [os.path.basename(f) for f in files],
     "frames": frames,
@@ -176,11 +179,11 @@ numbers = {
     "confusion": cm.tolist(),
     "recall": [float(cm[i, i] / cm[i].sum()) for i in range(3)],
     "unseen": unseen, "unseen_raw": unseen_raw, "unseen_voted": unseen_voted,
-    "calibration_gain": calibration_gain, "unseen_voted_uncalibrated": unseen_voted_uncalibrated,
+    "calibration_gain": calibration_gain, "calibration_gain_demo": calibration_gain_demo,
+    "unseen_voted_uncalibrated": unseen_voted_uncalibrated,
     "corridor_shown": corridor, "behind_shown": behind,
     "empty_f1": empty_f1, "empty_rssi": empty_rssi, "rssi_corr": rssi_corr,
     "rssi_demo_today": float(np.mean([r for f, r in zip(files + TEST_FILES, empty_rssi) if "demo" in f and "s07" not in f])),
-    "rules": rules(),
 }
 os.makedirs("results", exist_ok=True)
 with open("results/numbers.json", "w") as out:
@@ -200,4 +203,4 @@ plt.savefig("results/session_plot.png", dpi=200)
 
 print(json.dumps({k: numbers[k] for k in ["frames", "windows_used", "test_sessions", "recall", "unseen_raw",
                                            "unseen_voted", "calibration_gain", "corridor_shown", "behind_shown",
-                                           "rssi_corr", "rules"]}, indent=1))
+                                           "rssi_corr"]}, indent=1))

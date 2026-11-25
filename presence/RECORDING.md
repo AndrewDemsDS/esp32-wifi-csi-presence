@@ -84,7 +84,7 @@ model has never seen.
 ## Training and upload
 
 `python tools/presence_train.py` compares the models on the recorded sessions. The board model
-comes from `tools/presence_calibrate.py`, which trains the depth-2 tree and moves it to the
+comes from `tools/presence_calibrate.py`, which trains the random forest and moves it to the
 empty-room level of the room it will run in (see "Demo day" below). Then `sh tools/ota.sh`.
 The "model" line on the screen shows the class that came up most often in the last 9
 predictions (4.5 s), so it takes a few seconds to follow a change.

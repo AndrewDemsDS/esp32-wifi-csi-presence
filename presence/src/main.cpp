@@ -3,7 +3,7 @@
 // channel state information (CSI): how strongly each of 64 Wi-Fi sub-frequencies
 // (subcarriers) arrived. A person in the room changes these values.
 // Each frame is printed as one CSV line (t_ms,rssi,label,a0..a63), tools/capture.py saves them.
-// Every 10 frames the last 20 frames become 4 features (csi_features.h), and the decision tree
+// Every 10 frames the last 20 frames become 4 features (csi_features.h), and the random forest
 // trained on the PC (presence_model.h) shows EMPTY, STILL or MOVING on the screen.
 //
 // Reused course code: board.cpp <- Lab 5 LabSupport.cpp, connectWiFi() <- KIOS IoT lab.
@@ -15,8 +15,8 @@
 #include "board.h"
 #include "secrets.h"
 #include "csi_features.h"
-// NEW: the decision tree, written as C code by emlearn (presence_model_predict()).
-// Where from: tools/presence_train.py trains it with scikit-learn and converts it with
+// NEW: the random forest (lecture 14), written as C code by emlearn (presence_model_predict()).
+// Where from: tools/presence_calibrate.py trains it with scikit-learn and converts it with
 // emlearn.convert(..., method='inline', dtype='float'). Why: the course only runs emlearn
 // from MicroPython (emlearn_trees.mpy), but CSI is only available in C (see esp_wifi.h below).
 // Nearest taught code: the TensorFlow Lite sine model in the ML lab example, also a model

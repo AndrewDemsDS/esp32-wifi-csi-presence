@@ -2,8 +2,9 @@
 #let N = json("../results/numbers.json")
 #let pct(x) = str(calc.round(x * 100)) + " %"
 #let board = N.models.at(N.board_model)
-#let names = ("tree_d2": "Decision tree, depth 2 (on the board)", "tree_d3": "Decision tree, depth 3",
-  "tree_d5": "Decision tree, depth 5", "forest": "Random forest, 10 trees", "svm": "SVM (SVC)", "knn": "k-NN, k = 3")
+#let names = ("tree_d2": "Decision tree, depth 2", "tree_d3": "Decision tree, depth 3",
+  "tree_d5": "Decision tree, depth 5", "forest": "Random forest, 10 trees of depth 3 (on the board)",
+  "svm": "SVM (SVC)", "knn": "k-NN, k = 3")
 #let home = N.sessions.filter(s => s.contains("home")).len()
 #let gain = N.calibration_gain
 #let num(x, d: 2) = str(calc.round(x, digits: d))
@@ -76,8 +77,8 @@ Wi-Fi, which adds traffic, though I did not test this.
 
 So every session is shifted by its own empty-room level, the median of its EMPTY windows, and
 the model learns "how far above the empty room". Before use, I record one minute of the empty
-room, and `tools/presence_calibrate.py` adds that level to every threshold of the tree
-($f - b <= t$ is $f <= t + b$). The board code stays the same and only the header changes.
+room, and `tools/presence_calibrate.py` adds that level to every threshold of every tree in the
+forest ($f - b <= t$ is $f <= t + b$). The board code stays the same and only the header changes.
 
 = Models and results
 
@@ -93,56 +94,59 @@ test set once.
     ..N.models.pairs().map(((k, v)) => (names.at(k), pct(v.accuracy), pct(v.f1), pct(v.loso))).flatten()),
   caption: [Model comparison on sessions not used for training.])
 
-== Why a decision tree
+== Why a random forest
 
-A decision tree is not in the lecture slides, so here is why I chose it over the models we were
-taught. It is one tree of the random forest from lecture 14, which is many trees voting.
+The board runs the random forest from lecture 14 (there the regressor, here the classifier): 10
+decision trees, each trained on a random part of the windows and at most 3 questions deep. Each
+tree votes for a class and the class with the most votes wins.
 
-+ *It has to run on the board.* The prediction runs inside the C++ firmware on the ESP32-S3 every
-  0.5 s. emlearn writes a tree as a C header of plain if/else tests: no library, no stored data.
-  k-NN would have to keep the training windows on the board and measure the distance to all of
-  them each time. An SVM would need its support vectors and kernel maths in C.
-+ *It is close to the taught models.* On the held-out sessions the depth-2 tree scores
-  #pct(board.accuracy), about the same as the SVM (#pct(N.models.svm.accuracy)). On
-  leave-one-session-out it scores #pct(board.loso), a few points below k-NN (#pct(N.models.knn.loso)),
-  the forest (#pct(N.models.forest.loso)) and the SVM (#pct(N.models.svm.loso)). With only
-  #N.sessions.len() sessions these differences are small, and the vote on the board narrows them.
-+ *I can read it and explain it.* The whole tree is three questions, with thresholds above the
-  empty-room level: f1 at most #num(N.rules.yes.above_empty) above the empty room is EMPTY, up to
-  #num(N.rules.above_empty) above is STILL, and beyond that a large RSSI spread (f2 more than
-  #num(N.rules.no.above_empty) above) means MOVING. These tests match what a person does to the
-  channel, and an SVM or a neural network would not give me rules to check.
++ *It runs on the board.* The prediction runs inside the C++ firmware on the ESP32-S3 every
+  0.5 s. emlearn writes the forest as a C header of plain if/else tests (70 in total) and a vote:
+  no library, no stored data. k-NN would have to keep the training windows on the board and
+  measure the distance to all of them each time. An SVM would need its support vectors and
+  kernel maths in C.
++ *It is as accurate as the other taught models.* On the held-out sessions it scores
+  #pct(board.accuracy), next to k-NN (#pct(N.models.knn.accuracy)) and the SVM
+  (#pct(N.models.svm.accuracy)). On leave-one-session-out it scores #pct(board.loso), against
+  #pct(N.models.knn.loso) and #pct(N.models.svm.loso). With only #N.sessions.len() sessions these
+  differences are within a few windows per session, and the vote on the board narrows them.
++ *It copes with an older calibration minute.* When the demo-room sessions were calibrated with
+  the empty minute of the session before, the forest lost less accuracy than a single tree or a
+  deeper forest.
 
-The depth is the one setting. Depth 5 and the forest score higher, but their extra branches
-include rules with no physical meaning, such as "f1 far above the empty room means EMPTY", which
-fit single sessions. Depth 2 also copes best with a calibration minute recorded a while before.
-The board tree is trained on all sessions and written as C by emlearn.
+A single decision tree of depth 2 or 3 scores a few points lower. Deeper single trees fit the
+training sessions better, but learned rules with no physical meaning, such as "f1 far above the
+empty room means EMPTY". The board forest is trained on all sessions. Its C code takes the
+majority of the 10 votes, so all board numbers here are computed the same way.
 
 #figure(
   table(columns: 4, align: center,
     table.header[*true \\ predicted*][*EMPTY*][*STILL*][*MOVING*],
     ..range(3).map(i => (([EMPTY], [STILL], [MOVING]).at(i), ..N.confusion.at(i).map(str))).flatten()),
-  caption: [Confusion matrix of the depth-2 tree on the test sessions. Recall: EMPTY
+  caption: [Confusion matrix of the random forest on the test sessions. Recall: EMPTY
   #pct(N.recall.at(0)), STILL #pct(N.recall.at(1)), MOVING #pct(N.recall.at(2)).])
 
-On these demo-room sessions EMPTY and STILL are found well, and a third of the MOVING windows are
-called STILL: with the weak signal in that room, walking spreads the subcarriers less than at home.
+On these demo-room sessions EMPTY is found almost always and STILL mostly. The weakest case is
+walking read as STILL: with the weak signal in that room, walking spreads the subcarriers less
+than at home.
 
 What the calibration does is easiest to see with the vote on, leaving one session out at a time.
-Without calibration the depth-2 tree finds EMPTY #pct(gain.raw.recall.at(0)) and STILL
+Over all sessions, the forest without calibration finds EMPTY #pct(gain.raw.recall.at(0)) and STILL
 #pct(gain.raw.recall.at(1)) of the time, with calibration EMPTY #pct(gain.calibrated.recall.at(0)) and STILL
-#pct(gain.calibrated.recall.at(1)). Overall it is about even (#pct(gain.raw.accuracy) and
-#pct(gain.calibrated.accuracy)). It moves the errors from a noisy empty room to a very still person,
-and it helps most in rooms the model has not seen (next section).
+#pct(gain.calibrated.recall.at(1)), and #pct(gain.raw.accuracy) against #pct(gain.calibrated.accuracy) overall.
+In the demo room alone EMPTY goes from #pct(N.calibration_gain_demo.raw.recall.at(0)) to
+#pct(N.calibration_gain_demo.calibrated.recall.at(0)). MOVING drops a little
+(#pct(gain.raw.recall.at(2)) to #pct(gain.calibrated.recall.at(2))), because slow walking now has to
+stand out from the empty room's own noise.
 
 == A room the model never saw
 
-The tree trained on all sessions was also scored on #N.unseen.len() sessions it never trained on,
+The forest trained on all sessions was also scored on #N.unseen.len() sessions it never trained on,
 three from another room and one more from the demo room (#N.unseen.map(u => u.file).join(", ")),
 #N.unseen.map(u => u.windows).sum() windows in total, each calibrated on its own EMPTY block:
 #pct(N.unseen_raw) correct for single predictions. A single prediction (every 0.5 s) can be wrong,
 so the board shows the most common class of its last 9 predictions. This lifts the score to
-#pct(N.unseen_voted). The same tree without calibration reaches #pct(N.unseen_voted_uncalibrated) on these sessions.
+#pct(N.unseen_voted). The same forest without calibration reaches #pct(N.unseen_voted_uncalibrated) on these sessions.
 
 == Two tests at the edge of the sensing zone
 
@@ -156,7 +160,7 @@ so the board shows the most common class of its last 9 predictions. This lifts t
 
 = On the board
 
-The board computes the four features of every window, calls the tree and shows the voted class
+The board computes the four features of every window, calls the forest and shows the voted class
 on the SH1106 screen together with the BOOT label, the frame count, the RSSI and the motion
 feature. It joins the hotspot again by itself about 9 s after a hotspot restart. A new model
 (after a calibration minute) is uploaded over the hotspot in about 20 s with `tools/ota.sh`.

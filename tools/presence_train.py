@@ -53,7 +53,7 @@ models = {
     "tree_d3": DecisionTreeClassifier(max_depth=3, random_state=0),
     "tree_d5": DecisionTreeClassifier(max_depth=5, random_state=0),
     # From: deck 14 slide 78, RandomForestRegressor (here the classifier version).
-    "forest": RandomForestClassifier(n_estimators=10, max_depth=5, random_state=0),
+    "forest": RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0),
     "svm": svm.SVC(),                           # From: deck 15 slide 7
     "knn": KNeighborsClassifier(n_neighbors=3),  # From: deck 15 slide 53
 }

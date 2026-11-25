@@ -8,8 +8,8 @@ Run from the project folder, with the board in place and the room empty:
 Why: with nobody in the room, the features are not the same every time. The noise of an empty
 room depends on the signal strength and on the other Wi-Fi traffic, so one fixed threshold
 for EMPTY reads a noisy empty room as STILL. Here every training session is first shifted by
-its own empty-room level (its EMPTY block), so the tree learns "how much above the empty room",
-and the tree is moved to the empty-room level measured just now.
+its own empty-room level (its EMPTY block), so the forest learns "how much above the empty
+room", and every tree is moved to the empty-room level measured just now.
 
 NEW (not from the labs): the whole calibration. The board code does not change: a tree on
 (feature - baseline) is the same tree on the raw feature with every threshold moved up by the
@@ -18,12 +18,15 @@ baseline (f - b <= t is f <= t + b), so the result is a normal presence_model.h.
 import glob
 import sys
 import emlearn
-from sklearn.tree import DecisionTreeClassifier, export_text
+# From: deck 14 slide 78, RandomForestRegressor (here the classifier version).
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.tree import export_text
 import presence_features as pf
 
 DATA_FOLDER = "data/presence"
 HEADER_FILE = "presence/include/presence_model.h"
-DEPTH = 2  # three readable rules, and the most tolerant of a baseline a few minutes old
+TREES = 10  # 10 small trees vote
+DEPTH = 3   # depth 3 coped best with a calibration minute a few minutes old (2026-11-25)
 LABELS = ["EMPTY", "STILL", "MOVING"]
 
 # The training windows, with the first 8 s and the last 3 s of each block dropped (as in
@@ -39,7 +42,7 @@ table = table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"]
 # Shift each session by the median of its own EMPTY windows.
 table = pf.calibrate(table)
 
-model = DecisionTreeClassifier(max_depth=DEPTH, random_state=0)
+model = RandomForestClassifier(n_estimators=TREES, max_depth=DEPTH, random_state=0)
 model.fit(table[pf.FEATURES].values, table["label"].values)
 
 # The empty room now: the median of every window in the recording (the label does not matter).
@@ -48,12 +51,13 @@ baseline = room[pf.FEATURES].median()
 print(len(room), "windows of the empty room, baseline:")
 print(baseline.round(3).to_string())
 
-# NEW: scikit-learn keeps the tree in model.tree_. Leaves have feature -2, so only the split
-# nodes get their threshold moved.
-tree = model.tree_
-for node in range(tree.node_count):
-    if tree.feature[node] >= 0:
-        tree.threshold[node] += baseline.iloc[tree.feature[node]]
+# NEW: scikit-learn keeps the trees in model.estimators_, each one in .tree_. Leaves have
+# feature -2, so only the split nodes get their threshold moved.
+for estimator in model.estimators_:
+    tree = estimator.tree_
+    for node in range(tree.node_count):
+        if tree.feature[node] >= 0:
+            tree.threshold[node] += baseline.iloc[tree.feature[node]]
 
 predicted = model.predict(room[pf.FEATURES].values)
 moving_share = (predicted == 2).mean()
@@ -63,15 +67,17 @@ print(f"windows of the calibration file read as EMPTY {(predicted == 0).mean():.
 if moving_share > 0.15:
     print("WARNING: over 15 % MOVING. Someone was moving nearby: record again.")
 
-# Write the header the same way as presence_train.py.
+# NEW: emlearn (in the course .venv) writes the forest as C: each tree as plain if/else, and
+# presence_model_predict() lets the trees vote. dtype="float" keeps the thresholds as decimals.
 emlearn.convert(model, method="inline", dtype="float").save(file=HEADER_FILE, name="presence_model")
-rules = export_text(model, feature_names=pf.FEATURES, class_names=LABELS)
+rules = export_text(model.estimators_[0], feature_names=pf.FEATURES, class_names=LABELS)
 with open(HEADER_FILE) as f:
     code = f.read()
 with open(HEADER_FILE, "w") as f:
     f.write("// Made by tools/presence_calibrate.py from " + sys.argv[1] + ", do not edit.\n")
-    f.write("// A depth-" + str(DEPTH) + " decision tree moved to the empty-room level of that file.\n")
-    f.write("// features[0..3] = f0..f3, return 0 EMPTY, 1 STILL, 2 MOVING. The same tree as rules:\n")
+    f.write("// A random forest of " + str(TREES) + " trees, depth " + str(DEPTH) + ", moved to the empty-room level\n")
+    f.write("// of that file. features[0..3] = f0..f3, return 0 EMPTY, 1 STILL, 2 MOVING.\n")
+    f.write("// The first of the trees as rules:\n")
     for line in rules.splitlines():
         f.write("// " + line + "\n")
     f.write(code)
