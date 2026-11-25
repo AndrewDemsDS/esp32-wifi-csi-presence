@@ -32,6 +32,10 @@
 // Why: CSI only arrives when the hotspot sends us a packet. A steady ping makes it answer
 // 20 times a second, so the samples come at a regular rate.
 #include <ping/ping_sock.h>
+// NEW: over-the-air update, part of the ESP32 Arduino core (ArduinoOTA example BasicOTA).
+// Why: a new model only changes presence_model.h, and the board sits on a charger 2 to 3 m
+// from the laptop. With OTA, tools/ota.sh uploads over the hotspot instead of a USB cable.
+#include <ArduinoOTA.h>
 
 constexpr uint32_t PING_INTERVAL_MS = 50;  // 20 pings per second
 constexpr uint32_t SCREEN_MS = 1000;       // redraw the screen once a second
@@ -146,6 +150,11 @@ void setup() {
   connectWiFi();
   startCsi();
   startPing();
+  // NEW: listen for OTA uploads (ArduinoOTA BasicOTA example). Same password as the hotspot.
+  ArduinoOTA.setHostname("csi-presence");
+  ArduinoOTA.setPassword(WIFI_PASSWORD);
+  ArduinoOTA.onStart([]() { screen("CSI PRESENCE", "OTA update...", "", "", "", ""); });
+  ArduinoOTA.begin();
   // CSV header. Lines starting with # are comments, capture.py skips them.
   Serial.print("t_ms,rssi,label");
   for (int i = 0; i < SUBCARRIERS; ++i) Serial.printf(",a%d", i);
@@ -169,6 +178,7 @@ void maintainWiFi(uint32_t now) {
 void loop() {
   const uint32_t now = millis();
   maintainWiFi(now);
+  ArduinoOTA.handle();  // NEW: takes an OTA upload when tools/ota.sh sends one
 
   // BOOT button steps the label. A change is only accepted 50 ms after the last one, the
   // millis() lockout from the Lab 3 shake counter, so one bouncy press counts once.

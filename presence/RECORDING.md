@@ -95,15 +95,31 @@ The script prints the model comparison and writes `presence/include/presence_mod
 the upload the "model" line on the screen shows the live prediction: the class that came up
 most often in the last 9 predictions (4.5 s), so it takes a few seconds to follow a change.
 
-## Demo day: calibration in the demo room
+## Upload over Wi-Fi (OTA)
 
-The new room changes the signal, so add a short session from that room and retrain. About
-15 minutes in total.
+Once the firmware with ArduinoOTA is on the board (one USB upload), every later upload goes
+over the hotspot, with the board on its charger:
 
-1. `sh tools/hotspot.sh`, then place laptop and board 2 to 3 m apart, as at home.
-2. Record 2 to 3 minutes of each class (order A, longer blocks):
-   `python tools/capture.py /dev/ttyACM0 data/presence/s13_demo.csv`
-3. Train and upload as above.
+```
+sh tools/ota.sh
+```
+
+The screen shows "OTA update..." and the board joins the hotspot again about 10 s later.
+
+## Demo day: calibrate to the room
+
+With nobody in the room, the features are not the same every day: the noise of an empty room
+grows when the signal is weak (here -74 to -78 dBm) and when the Wi-Fi channel is busy. A
+fixed model then reads a noisy empty room as STILL. The fix is one empty minute, about 2
+minutes in total, before the audience comes in:
+
+1. `sh tools/hotspot.sh`, laptop and board in place.
+2. Leave the room (a few metres from the door, Wi-Fi goes through walls) and record 1 minute:
+   `mkdir -p data/presence/calib && python tools/capture_wifi.py data/presence/calib/demo.csv`
+   (Ctrl+C after 60 s).
+3. `python tools/presence_calibrate.py data/presence/calib/demo.csv`. It warns when someone
+   moved during the minute: record again then.
+4. `sh tools/ota.sh`.
 
 ## Pre-demo checklist
 
