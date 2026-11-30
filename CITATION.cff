@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this code or dataset, please cite it as below."
+title: "Wi-Fi CSI presence sensing on an ESP32-S3: firmware, tools and dataset"
+type: software
+authors:
+  - family-names: Demosthenous
+    given-names: Andreas
+repository-code: "https://github.com/AndrewDemsDS/esp32-wifi-csi-presence"
+license: MIT
+date-released: "2026-11-30"
+keywords:
+  - wifi-sensing
+  - csi
+  - esp32
+  - presence-detection
+  - tinyml

@@ -27,9 +27,8 @@ pkexec ufw allow in on ap0 comment epl428-hotspot
 - [ ] Put `epl428-csi` and the password in `presence/include/secrets.h` (never commit it).
 - [ ] Lock the laptop's own Wi-Fi to 2.4 GHz, because the card can run the hotspot only on the
       channel it is already using: `nmcli connection modify <wifi name> 802-11-wireless.band bg`.
-- [ ] Activate the course venv once in each new terminal:
-      `source ~/subject/iot_programming_epl428/.venv/bin/activate`
-      (`pio` comes from the PlatformIO install, not from the venv.)
+- [ ] Activate your Python environment (`pip install -r requirements.txt`) once in each new
+      terminal. `pio` comes from the PlatformIO install, not from the environment.
 
 ## Before each session
 
@@ -39,7 +38,7 @@ pkexec ufw allow in on ap0 comment epl428-hotspot
 - [ ] Check the screen: the "frames" number goes up by about 20 every second.
 - [ ] Press BOOT until the "label" line shows the first block of this session's order
       (A: EMPTY, B: STILL, C: MOVING).
-- [ ] Start the capture (from the repo root, course venv active):
+- [ ] Start the capture (from the repo root, Python environment active):
       `python tools/capture.py /dev/ttyACM0 data/presence/s01_home.csv`
 - [ ] Write the notes row (tracker below): file, date, room, distance, who.
 
