@@ -77,8 +77,10 @@ strength: across the #N.empty_f1.len() labelled sessions the correlation between
 empty-room f1 is #num(N.rssi_corr). A weak signal is noisier. In the demo room the board receives the
 laptop at about #str(calc.round(N.rssi_demo_today)) dBm, the weakest of all sessions, so an empty room there
 can look like someone sitting still. A calibration step that shifts every threshold by a fresh
-empty-room minute was tried: it fixed EMPTY in that room but cost MOVING accuracy, and it needs
-an empty room right before use. The final model does not use it.
+empty-room minute was tried. Scored without using the test labels (calibrated on the first 30 s of
+each held-out session's empty block, which were then not scored), it lifted EMPTY in that room but
+lowered MOVING and the overall score, and it needs an empty room right before use. The final model
+does not use it.
 
 = Models and results
 
@@ -107,9 +109,9 @@ deep. Each tree votes for a class and the class with the most votes wins.
 + *It is not the most accurate model here.* On the held-out sessions the SVM scores
   #pct(N.models.svm.accuracy) and k-NN #pct(N.models.knn.accuracy) against the forest's #pct(board.accuracy); leaving one
   session out, #pct(N.models.svm.loso), #pct(N.models.knn.loso) and #pct(board.loso). A single tree of depth 5 is close too
-  (#pct(N.models.tree_d5.loso)). With #N.sessions.len() sessions these gaps are a few windows per session. I kept
-  the forest because it is the model taught for this, it fits the board with room to spare, and the
-  vote on the screen narrows the gap.
+  (#pct(N.models.tree_d5.loso)), and emlearn could export it as well. There is no accuracy reason
+  for the forest: I kept it because it is the model taught in lecture 14 and it fits the board with
+  room to spare. With #N.sessions.len() sessions these gaps are a few windows per session.
 
 The board forest is trained on all sessions. Its C code takes the majority of the 10 votes (hard
 voting) while scikit-learn averages probabilities, so all board numbers here are computed the board's way.
@@ -127,7 +129,10 @@ walking read as STILL comes second. A single prediction (every 0.5 s) can be wro
 shows the most common class of its last 9 predictions. On the screen the same three sessions are
 right #pct(N.heldout_voted) of the time. Leaving one session out, the screen is right
 #pct(N.loso_shown.accuracy) of the time (EMPTY #pct(N.loso_shown.recall.at(0)), STILL #pct(N.loso_shown.recall.at(1)),
-MOVING #pct(N.loso_shown.recall.at(2))).
+MOVING #pct(N.loso_shown.recall.at(2))), and over the demo-room sessions alone #pct(N.loso_shown_demo.accuracy). All these
+scores leave out the first 8 s and the last 3 s of each block, where the person is still
+sitting down or walking out, so on the screen a change also takes a few seconds longer than these
+numbers suggest.
 
 == Sessions the model never saw
 

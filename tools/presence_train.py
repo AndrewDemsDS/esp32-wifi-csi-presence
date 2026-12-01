@@ -50,11 +50,8 @@ models = {
     "svm": svm.SVC(),                           # From: deck 15 slide 7
     "knn": KNeighborsClassifier(n_neighbors=3),  # From: deck 15 slide 53
 }
-BOARD_MODELS = ["tree_d2", "tree_d3", "tree_d5", "forest"]
 
 results = []
-best_name = ""
-best_score = -1
 for name in models:
     clf = models[name]
     # From: deck 15 slide 7 (fit, predict, accuracy_score) and slides 8 and 90 (F1 score).
@@ -79,23 +76,19 @@ for name in models:
     print("rows: true EMPTY, STILL, MOVING. columns: predicted")
     print(confusion_matrix(y_test, y_pred, labels=[0, 1, 2]))
     results.append([name, accuracy, f1, loso])
-    if name in BOARD_MODELS and loso > best_score:
-        best_name = name
-        best_score = loso
 
 os.makedirs("results", exist_ok=True)
 pd.DataFrame(results, columns=["model", "accuracy", "f1", "loso_accuracy"]).to_csv(
     "results/presence_models.csv", index=False)
-print("\nbest board model by leave-one-session-out:", best_name)
 
 # The board model: the forest, trained on every session.
 # NEW: emlearn (in the course .venv) writes it as C: each tree as plain if/else, and
 # presence_model_predict() lets the trees vote. dtype="float" keeps the thresholds as decimals.
 HEADER_FILE = "presence/include/presence_model.h"
-board = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0)
-board.fit(table[pf.FEATURES].values, table["label"].values)
-emlearn.convert(board, method="inline", dtype="float").save(file=HEADER_FILE, name="presence_model")
-rules = export_text(board.estimators_[0], feature_names=pf.FEATURES, class_names=["EMPTY", "STILL", "MOVING"])
+forest = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0)
+forest.fit(table[pf.FEATURES].values, table["label"].values)
+emlearn.convert(forest, method="inline", dtype="float").save(file=HEADER_FILE, name="presence_model")
+rules = export_text(forest.estimators_[0], feature_names=pf.FEATURES, class_names=["EMPTY", "STILL", "MOVING"])
 with open(HEADER_FILE) as f:
     code = f.read()
 with open(HEADER_FILE, "w") as f:
