@@ -222,8 +222,3 @@ Other sources:
   Devices", Zenodo, 2019. https://doi.org/10.5281/zenodo.2589394
 + F. Pedregosa et al., "Scikit-learn: Machine Learning in Python", _JMLR_ 12, 2825--2830, 2011.
 + L. Breiman, "Random Forests", _Machine Learning_ 45(1), 5--32, 2001. https://doi.org/10.1023/A:1010933404324
-
-= AI assistance
-
-AI assistance was used to plan the project and draft parts of the code and this report. All code and
-text are reviewed and explained by the author.
