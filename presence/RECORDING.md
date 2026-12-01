@@ -82,9 +82,8 @@ model has never seen.
 
 ## Training and upload
 
-`python tools/presence_train.py` compares the models on the recorded sessions. The board model
-comes from `tools/presence_calibrate.py`, which trains the random forest and moves it to the
-empty-room level of the room it will run in (see "Demo day" below). Then `sh tools/ota.sh`.
+`python tools/presence_train.py` compares the models on the recorded sessions and writes the
+board model (the random forest trained on every session). Then `sh tools/ota.sh`.
 The "model" line on the screen shows the class that came up most often in the last 9
 predictions (4.5 s), so it takes a few seconds to follow a change.
 
@@ -99,21 +98,6 @@ sh tools/ota.sh
 
 The screen shows "OTA update..." and the board joins the hotspot again about 10 s later.
 
-## Demo day: calibrate to the room
-
-With nobody in the room, the features are not the same every day: the noise of an empty room
-grows when the signal is weak (here -74 to -78 dBm) and when the Wi-Fi channel is busy. A
-fixed model then reads a noisy empty room as STILL. The fix is one empty minute, about 2
-minutes in total, before the audience comes in:
-
-1. `sh tools/hotspot.sh`, laptop and board in place.
-2. Leave the room (a few metres from the door, Wi-Fi goes through walls) and record 2 minutes:
-   `mkdir -p data/presence/calib && python tools/capture_wifi.py data/presence/calib/demo.csv`
-   (Ctrl+C after 120 s).
-3. `python tools/presence_calibrate.py data/presence/calib/demo.csv`. It warns when someone
-   moved during the minute: record again then.
-4. `sh tools/ota.sh`.
-
 ## Pre-demo checklist
 
 - [ ] "frames" goes up by about 20 every second.
@@ -121,13 +105,11 @@ minutes in total, before the audience comes in:
 - [ ] Empty room shows "model EMPTY", sitting still "model STILL", walking "model MOVING".
       Try each for 10 s before the audience arrives.
 - [ ] Laptop on its charger, nobody else connected to the hotspot.
-- [ ] Keep the laptop's own network quiet during the calibration minute and the demo: close
+- [ ] Keep the laptop's own network quiet during the demo: close
       sync clients, browser tabs that stream, and other network tools. The hotspot shares the
       laptop's Wi-Fi radio, and its own traffic makes an empty room look like STILL (measured at
       home on 2026-11-25: EMPTY 79 % with the radio quiet, 9 % with it busy). If the hotspot keeps
       running with the laptop's Wi-Fi disconnected, that is the cleanest setup.
-- [ ] Record 2 minutes for the calibration, not 1: the median then ignores up to a minute of
-      someone moving nearby.
 
 If "frames" stops or grows slowly:
 

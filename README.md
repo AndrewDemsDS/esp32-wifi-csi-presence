@@ -20,10 +20,8 @@ about an hour of CSI) and a short report.
    [emlearn](https://github.com/emlearn/emlearn) writes it as a C header of plain if/else tests.
 5. The screen shows the most common class of the last 9 predictions (4.5 s).
 
-An empty room does not look the same every day: a weak signal or a busy channel makes it noisier.
-So before use the board model is calibrated on two minutes of the empty room
-(`tools/presence_calibrate.py`), which shifts every threshold in the forest by that room's
-empty level.
+An empty room does not look the same every day: a weak signal or a busy channel makes it noisier,
+and then the board can read it as STILL. That is the main limit (see the report).
 
 ## Results
 
@@ -32,13 +30,13 @@ second. Every score is on whole sessions the model did not train on.
 
 | Random forest on the board | Accuracy |
 |---|---|
-| Held-out sessions (s11 to s13) | 0.87 |
-| Leave one session out | 0.79 |
-| 4 unseen sessions, 3 of them in a new room, single predictions | 0.82 |
-| The same, with the vote over 9 predictions | 0.87 |
+| Held-out sessions (s11 to s13), single predictions | 0.81 |
+| The same, on the screen (vote over 9 predictions) | 0.91 |
+| Leave one session out, on the screen | 0.80 |
+| A room it never trained on (3 sessions), on the screen | 0.81 |
 
-On the held-out sessions the recall is 0.97 for EMPTY, 0.85 for STILL and 0.76 for MOVING. The
-usual mistake is walking read as STILL when the signal is weak. A person sitting still is only
+On the held-out sessions the recall is 0.71 for EMPTY, 0.94 for STILL and 0.82 for MOVING. The
+usual mistake is an empty room read as STILL when the signal is weak. A person sitting still is only
 seen near the path between the laptop and the board, and movement is seen through a wall.
 The comparison with decision trees, an SVM and k-NN, and the limits, are in
 [report/report.pdf](report/report.pdf).
@@ -60,7 +58,7 @@ classes and every file.
 
 ```
 presence/     firmware (C++, Arduino, PlatformIO)
-tools/        PC side: capture, features, training, calibration, plots
+tools/        PC side: capture, features, training, plots
 data/         the recorded sessions
 results/      the numbers and the plot the report quotes
 report/       the report (PDF) and its Typst source
@@ -88,10 +86,8 @@ recording.
    `presence/include/secrets.h` (copy `secrets.h.example`).
 2. Build and upload from `presence/` with `pio run -t upload`. The first upload goes over USB,
    after that `sh tools/ota.sh` uploads over the hotspot.
-3. Keep the board 2 to 3 m from the hotspot. With nobody in the room, record two minutes with
-   `python tools/capture_wifi.py data/presence/calib/room.csv`, run
-   `python tools/presence_calibrate.py data/presence/calib/room.csv`, then `sh tools/ota.sh`.
-   The screen shows the prediction.
+3. Keep the board 2 to 3 m from the hotspot. The screen shows the prediction.
+   `python tools/presence_train.py` retrains the model after new recordings, then `sh tools/ota.sh`.
 
 To record your own sessions, follow [presence/RECORDING.md](presence/RECORDING.md).
 

@@ -3,8 +3,7 @@
 Run from the project folder:  python tools/presence_numbers.py
 After new recordings: run it, then build the report (report/report.typ). It writes results/numbers.json and results/session_plot.png.
 Training sessions are every .csv in TRAIN_FOLDER. TEST_FILES are sessions the model never trained
-on (room 2 and one demo-room test). Every session is shifted by its own empty-room level first
-(presence_features.calibrate), as the board model is (tools/presence_calibrate.py).
+on (room 2 and one demo-room test).
 """
 import glob
 import json
@@ -22,9 +21,8 @@ TRAIN_FOLDER = "data/presence"
 TEST_FILES = ["data/presence/test/s14_room2.csv", "data/presence/test/s15_room2.csv",
               "data/presence/test/s16_room2.csv", "data/presence/test/s17_demo.csv"]
 # Empty room with one person walking in the corridor, and one person sitting still 2 m behind
-# the board. CALIB_FILE is the empty minute the board model was calibrated on.
-CORRIDOR_FILES = ["data/presence/empty/e01.csv", "data/presence/empty/e02.csv"]
-CALIB_FILE = "data/presence/empty/e03.csv"
+# the board.
+CORRIDOR_FILES = ["data/presence/empty/e01.csv", "data/presence/empty/e02.csv", "data/presence/empty/e03.csv"]
 BEHIND_FILE = "data/presence/test/s18_still_behind.csv"
 PLOT_SESSION = "data/presence/s11_demo.csv"  # demo room, 2026-11-25, EMPTY then STILL then MOVING
 VOTES = 9  # same as VOTES in presence/src/main.cpp
@@ -41,8 +39,7 @@ def vote(predictions):
 
 files = sorted(glob.glob(TRAIN_FOLDER + "/*.csv"))
 raw = pf.window_table(files)
-uncalibrated = pf.trim(raw)
-table = pf.calibrate(uncalibrated)
+table = pf.trim(raw)
 X, y = table[pf.FEATURES].values, table["label"].values
 
 frames = sum(len(pf.load_session(f)) for f in files)
@@ -83,6 +80,10 @@ for name, clf in models.items():
                     "loso": accuracy_score(true_all, pred_all)}
     if name == BOARD:
         cm = confusion_matrix(test["label"], pred, labels=[0, 1, 2])
+        # The same held-out sessions as the screen shows them, after the vote in each session.
+        sessions = test["session"].values
+        shown = np.concatenate([vote(list(pred[sessions == f])) for f in files[n:]])
+        heldout_voted = float((shown == test["label"].values).mean())
 
 
 def loso_voted(tab, scored=None):
@@ -100,46 +101,30 @@ def loso_voted(tab, scored=None):
     return {"accuracy": float(hits.sum() / totals.sum()), "recall": (hits / totals).tolist()}
 
 
-# What the calibration gains: the same forest on raw and on calibrated features.
-calibration_gain = {"raw": loso_voted(uncalibrated), "calibrated": loso_voted(table)}
-# The same, counting only the sessions recorded in the demo room on 2026-11-25 (s08 to s13).
+# Leave one session out with the vote, over all sessions and over the demo-room sessions
+# of 2026-11-25 (s08 to s13).
 DEMO_DAY = [f for f in files if "demo" in f and "s07" not in f]
-calibration_gain_demo = {"raw": loso_voted(uncalibrated, DEMO_DAY), "calibrated": loso_voted(table, DEMO_DAY)}
+loso_shown = loso_voted(table)
+loso_shown_demo = loso_voted(table, DEMO_DAY)
 
-# The board forest trained on all sessions, scored on sessions it has not seen. Each test session
-# is shifted by its own EMPTY block, as a calibration minute in that room would do.
+# The board forest trained on all sessions, scored on sessions it has not seen.
 clf = models[BOARD].fit(X, y)
 unseen = []
 for f in TEST_FILES:
-    if not os.path.exists(f):
-        continue
-    t = pf.calibrate(pf.trim(pf.window_table([f])))
+    t = pf.trim(pf.window_table([f]))
     pred = list(board_predict(clf, t[pf.FEATURES].values))
     unseen.append({"file": os.path.basename(f), "windows": len(t),
                    "raw": accuracy_score(t["label"], pred),
                    "voted": accuracy_score(t["label"], vote(pred))})
-# The same tree without calibration, on the same sessions, for comparison.
-plain = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0).fit(uncalibrated[pf.FEATURES].values, y)
-plain_hits = 0
-for u, f in zip(unseen, TEST_FILES):
-    t = pf.trim(pf.window_table([f]))
-    right = (np.array(vote(list(board_predict(plain, t[pf.FEATURES].values)))) == t["label"].values).sum()
-    u["voted_uncalibrated"] = float(right / len(t))
-    plain_hits += right
-total = sum(u["windows"] for u in unseen)
-unseen_voted_uncalibrated = float(plain_hits / total)
-unseen_raw = sum(u["raw"] * u["windows"] for u in unseen) / total if total else None
-unseen_voted = sum(u["voted"] * u["windows"] for u in unseen) / total if total else None
-
-# The two experiments, with the board model as calibrated on CALIB_FILE.
-baseline = pf.session_windows(pf.load_session(CALIB_FILE), keep_mixed=True)[pf.FEATURES].median()
+room2 = [u for u in unseen if "room2" in u["file"]]
+room2_voted = sum(u["voted"] * u["windows"] for u in room2) / sum(u["windows"] for u in room2)
 
 
 def shown_share(path):
     # Share of the screen time (after the vote) for each class, label column ignored.
     w = pf.session_windows(pf.load_session(path), keep_mixed=True)
     w = w[w["t_ms"] - w["t_ms"].iloc[0] >= 5000]  # the first 5 s settle
-    shown = np.array(vote(list(board_predict(clf, (w[pf.FEATURES] - baseline).values))))
+    shown = np.array(vote(list(board_predict(clf, w[pf.FEATURES].values))))
     return [float((shown == c).mean()) for c in range(3)]
 
 
@@ -166,9 +151,8 @@ numbers = {
     "models": scores, "board_model": BOARD,
     "confusion": cm.tolist(),
     "recall": [float(cm[i, i] / cm[i].sum()) for i in range(3)],
-    "unseen": unseen, "unseen_raw": unseen_raw, "unseen_voted": unseen_voted,
-    "calibration_gain": calibration_gain, "calibration_gain_demo": calibration_gain_demo,
-    "unseen_voted_uncalibrated": unseen_voted_uncalibrated,
+    "heldout_voted": heldout_voted, "loso_shown": loso_shown, "loso_shown_demo": loso_shown_demo,
+    "unseen": unseen, "room2_voted": room2_voted,
     "corridor_shown": corridor, "behind_shown": behind,
     "empty_f1": empty_f1, "empty_rssi": empty_rssi, "rssi_corr": rssi_corr,
     "rssi_demo_today": float(np.mean([r for f, r in zip(files + TEST_FILES, empty_rssi) if "demo" in f and "s07" not in f])),
@@ -189,6 +173,7 @@ plt.xlabel("time (s)"); plt.ylabel("mean amplitude"); plt.legend(loc="upper righ
 plt.grid(alpha=0.3); plt.tight_layout()
 plt.savefig("results/session_plot.png", dpi=200)
 
-print(json.dumps({k: numbers[k] for k in ["frames", "windows_used", "test_sessions", "recall", "unseen_raw",
-                                           "unseen_voted", "calibration_gain", "corridor_shown", "behind_shown",
+print(json.dumps({k: numbers[k] for k in ["frames", "windows_used", "test_sessions", "recall", "heldout_voted",
+                                           "loso_shown", "loso_shown_demo", "unseen", "room2_voted",
+                                           "corridor_shown", "behind_shown",
                                            "rssi_corr"]}, indent=1))

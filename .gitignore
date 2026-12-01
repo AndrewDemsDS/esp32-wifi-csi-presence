@@ -9,7 +9,7 @@ __pycache__/
 results/*
 !results/numbers.json
 !results/session_plot.png
-# empty-room calibration recordings, one per room and day
+# local test recordings, not part of the dataset
 data/presence/calib/
 # presentation files stay on my laptop
 slides/

@@ -15,7 +15,7 @@
 #include "board.h"
 #include "secrets.h"
 #include "csi_features.h"
-// NEW: the random forest (lecture 14) as C code, written by emlearn in tools/presence_calibrate.py.
+// NEW: the random forest (lecture 14) as C code, written by emlearn in tools/presence_train.py.
 // The course runs emlearn only in MicroPython, but CSI can only be read in C.
 #include "presence_model.h"
 // NEW: ESP-IDF Wi-Fi functions (part of the ESP32 Arduino core). The Arduino WiFi class

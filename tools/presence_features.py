@@ -78,16 +78,3 @@ def trim(table):
     block_start = table.groupby(block)["t_ms"].transform("min")
     block_end = table.groupby(block)["t_ms"].transform("max")
     return table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)]
-
-
-def calibrate(table):
-    # NEW: shift every session by its own empty-room level, the median of its EMPTY windows.
-    # Why: with nobody in the room the features are not the same every day (the noise grows
-    # when the signal is weak), so the model learns "how far above the empty room" instead.
-    # On the board the same shift is built into the thresholds (tools/presence_calibrate.py).
-    table = table.copy()
-    for session in table["session"].unique():
-        rows = table["session"] == session
-        empty_level = table.loc[rows & (table["label"] == 0), FEATURES].median()
-        table.loc[rows, FEATURES] = table.loc[rows, FEATURES] - empty_level
-    return table

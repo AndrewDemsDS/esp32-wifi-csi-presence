@@ -2,14 +2,15 @@
 
 Run from the project folder:  python tools/presence_train.py
 Set DATA_FOLDER to "data/presence" for the real recordings. The scores go to
-results/presence_models.csv. The board model is written by tools/presence_calibrate.py, which
-also moves it to the empty-room level of the room it will run in.
+results/presence_models.csv. At the end the random forest is trained on every session and
+written as C for the board (presence/include/presence_model.h). Then: sh tools/ota.sh
 "From: deck N slide M" = the Blackboard slides "EPL428 - N ....pdf", page M.
 """
 import glob
 import os
 import pandas as pd
-from sklearn.tree import DecisionTreeClassifier
+import emlearn
+from sklearn.tree import DecisionTreeClassifier, export_text
 from sklearn.ensemble import RandomForestClassifier
 from sklearn import svm
 from sklearn.neighbors import KNeighborsClassifier
@@ -26,7 +27,6 @@ print(len(files), "sessions,", len(table), "windows (windows that mix two labels
 
 table = pf.trim(table)  # drop the first 8 s and the last 3 s of each block
 print(len(table), "windows after dropping the start and end of each block")
-table = pf.calibrate(table)  # every session shifted by its own empty-room level
 
 # Train/test split, 80/20. From: deck 15 slide 7, train_test_split(X, y, test_size=0.2).
 # NEW: the split is over the session files, not train_test_split over the windows: windows
@@ -87,3 +87,22 @@ os.makedirs("results", exist_ok=True)
 pd.DataFrame(results, columns=["model", "accuracy", "f1", "loso_accuracy"]).to_csv(
     "results/presence_models.csv", index=False)
 print("\nbest board model by leave-one-session-out:", best_name)
+
+# The board model: the forest, trained on every session.
+# NEW: emlearn (in the course .venv) writes it as C: each tree as plain if/else, and
+# presence_model_predict() lets the trees vote. dtype="float" keeps the thresholds as decimals.
+HEADER_FILE = "presence/include/presence_model.h"
+board = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0)
+board.fit(table[pf.FEATURES].values, table["label"].values)
+emlearn.convert(board, method="inline", dtype="float").save(file=HEADER_FILE, name="presence_model")
+rules = export_text(board.estimators_[0], feature_names=pf.FEATURES, class_names=["EMPTY", "STILL", "MOVING"])
+with open(HEADER_FILE) as f:
+    code = f.read()
+with open(HEADER_FILE, "w") as f:
+    f.write("// Made by tools/presence_train.py from " + str(len(files)) + " sessions, do not edit.\n")
+    f.write("// A random forest of 10 trees, depth 3. features[0..3] = f0..f3, return 0 EMPTY, 1 STILL, 2 MOVING.\n")
+    f.write("// The first of the trees as rules:\n")
+    for line in rules.splitlines():
+        f.write("// " + line + "\n")
+    f.write(code)
+print("wrote", HEADER_FILE, "- now run: sh tools/ota.sh")

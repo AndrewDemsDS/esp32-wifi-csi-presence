@@ -94,8 +94,7 @@ tests what the board shows for a still person outside the sensing zone.
 | e03.csv | demo room | 3526 | 185 | -74 |
 
 The room is empty and the door closed, with one person walking in the corridor outside the
-whole time. All rows are labelled EMPTY. `e03.csv` is the calibration file of the model in
-`presence/include/presence_model.h`.
+whole time. All rows are labelled EMPTY.
 
 ### Synthetic sample (`data/presence/sample/`)
 
@@ -107,8 +106,7 @@ measurements. They exist so the tools and tests run without a board. Do not trai
 - One person and three rooms. A model trained here learns this laptop, this board and these
   paths.
 - The empty-room noise level changes with the signal strength and the channel traffic, from
-  session to session. Shift each session by its own EMPTY level before comparing them
-  (`calibrate()` in `tools/presence_features.py`).
+  session to session, so an empty room with a weak signal can look like someone sitting still.
 - The demo room shares its Wi-Fi channel with a campus network, so those sessions hold more
   outside traffic than the home ones.
 - Amplitude only, at about 19 to 20 frames a second. The rate drops a little when the signal

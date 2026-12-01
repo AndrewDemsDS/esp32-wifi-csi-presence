@@ -6,7 +6,7 @@
   "tree_d5": "Decision tree, depth 5", "forest": "Random forest, 10 trees of depth 3 (on the board)",
   "svm": "SVM (SVC)", "knn": "k-NN, k = 3")
 #let home = N.sessions.filter(s => s.contains("home")).len()
-#let gain = N.calibration_gain
+#let s17 = N.unseen.find(u => u.file.starts-with("s17"))
 #let num(x, d: 2) = str(calc.round(x, digits: d))
 
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2cm), numbering: "1")
@@ -33,22 +33,25 @@ the path, so the board shows EMPTY for them too. Movement changes the channel mu
 seen further away, even through a wall (see the two tests at the end of the results).
 
 Following the course plan, I recorded my own timestamped dataset, compared six models on data
-the models had not seen, and ran the best one live on the board. Code and data are in the
-GitHub repository.
+the models had not seen, and ran the random forest live on the board: it is trained on the
+laptop and runs entirely on the board, as in the course's machine learning lab [6]. Code and data
+are in the GitHub repository.
 
 = Data collection
 
 The board joins a Wi-Fi hotspot on the laptop (2.4 GHz, WPA2) and sends 20 pings a second to it.
 Each reply gives one CSI frame: the amplitude of 64 subcarriers (sub-frequencies of the channel)
-and the RSSI (signal strength). The firmware is C++ on the Arduino core with PlatformIO, as in the
-labs. CSI is not available from stock MicroPython. The laptop and board are 2 to 3 m apart. A new
+and the RSSI (signal strength). The CSI and ping functions come from the ESP-IDF documentation [7],
+since the Arduino Wi-Fi class used in the KIOS lab [5] has no CSI. The firmware is C++ on the
+Arduino core with PlatformIO, built on the board code of Lab 5 [3]. CSI is not available from stock MicroPython. The laptop and board are 2 to 3 m apart. A new
 model reaches the board over the hotspot with ArduinoOTA, so the board can stay on its charger.
 
-The person presses the BOOT button to change the label (EMPTY, STILL, MOVING) shown on the screen,
+The person presses the BOOT button (with a `millis()` lockout as in Lab 3 [4]) to change the label
+(EMPTY, STILL, MOVING) shown on the screen,
 and the label is saved with every frame. A session is about three minutes with one block of each
 class. The training set has #N.sessions.len() sessions (#home at home, #(N.sessions.len() - home) in the demo room),
 #N.frames frames at about 19 per second (#N.minutes minutes). Each row of the CSV file is
-`t_ms, rssi, label, a0 ... a63`.
+`t_ms, rssi, label, a0 ... a63`, where `t_ms` is the board's timestamp in milliseconds.
 
 #figure(image("../results/session_plot.png", width: 100%),
   caption: [Mean amplitude of each frame in one session. Walking spreads the amplitude, an empty room
@@ -57,7 +60,8 @@ class. The training set has #N.sessions.len() sessions (#home at home, #(N.sessi
 = Features and labelling
 
 The frames are cut into windows of 20 frames (about 1 s), a new window every 10 frames. Each window
-gives four features, the same ones on the PC (Python) and on the board (C): f0 the spread of the
+gives four features, simple statistics of the window as in the ESP32-S3 motion classification
+case study of lecture 15 [2], the same ones on the PC (Python) and on the board (C): f0 the spread of the
 mean amplitude, f1 the mean spread of each subcarrier, f2 the spread of the RSSI, f3 the mean
 absolute change of the mean amplitude from one frame to the next. A live run on the board matched the
 Python values within 1e-6. Windows that mix two labels are dropped. I also drop the first 8 s and
@@ -65,25 +69,21 @@ the last 3 s of each block, because the person is still walking out or sitting d
 This leaves #N.windows_used windows: #N.windows_per_class.at(0) EMPTY, #N.windows_per_class.at(1) STILL and
 #N.windows_per_class.at(2) MOVING.
 
-== Calibration to the empty room
+== Why an empty room is hard
 
 With nobody in the room, the features are not the same in every session. The subcarrier spread f1
 of an empty room ranged from #num(calc.min(..N.empty_f1)) to #num(calc.max(..N.empty_f1)), and it follows the signal
 strength: across the #N.empty_f1.len() labelled sessions the correlation between the RSSI and the
 empty-room f1 is #num(N.rssi_corr). A weak signal is noisier. In the demo room the board receives the
-laptop at about #str(calc.round(N.rssi_demo_today)) dBm, the weakest of all sessions, and there a fixed
-threshold read the empty room as STILL. The hotspot also has to share channel 1 with the university
-Wi-Fi, which adds traffic, though I did not test this.
-
-So every session is shifted by its own empty-room level, the median of its EMPTY windows, and
-the model learns "how far above the empty room". Before use, I record one minute of the empty
-room, and `tools/presence_calibrate.py` adds that level to every threshold of every tree in the
-forest ($f - b <= t$ is $f <= t + b$). The board code stays the same and only the header changes.
+laptop at about #str(calc.round(N.rssi_demo_today)) dBm, the weakest of all sessions, so an empty room there
+can look like someone sitting still. A calibration step that shifts every threshold by a fresh
+empty-room minute was tried: it fixed EMPTY in that room but cost MOVING accuracy, and it needs
+an empty room right before use. The final model does not use it.
 
 = Models and results
 
-I compared the models from lectures 14 and 15 (random forest, SVM, k-NN) with single decision
-trees, all on the calibrated features. The split is by whole sessions: the last #N.test_sessions.len() sessions (#N.test_sessions.join(", "))
+I compared the models from lectures 14 and 15 [1, 2] (random forest, SVM, k-NN) with single decision
+trees [9]. The split is by whole sessions: the last #N.test_sessions.len() sessions (#N.test_sessions.join(", "))
 are the test set, the rest train. A random split of windows would put near copies of the
 same moment in train and test. As a second check, leave-one-session-out uses every session as the
 test set once.
@@ -96,28 +96,23 @@ test set once.
 
 == Why a random forest
 
-The board runs the random forest from lecture 14 (there the regressor, here the classifier): 10
-decision trees, each trained on a random part of the windows and at most 3 questions deep. Each
-tree votes for a class and the class with the most votes wins.
+The board runs the random forest from lecture 14 [1] (there the regressor, here the classifier)
+[10]: 10 decision trees, each trained on a random part of the windows and at most 3 questions
+deep. Each tree votes for a class and the class with the most votes wins.
 
-+ *It runs on the board.* The prediction runs inside the C++ firmware on the ESP32-S3 every
-  0.5 s. emlearn writes the forest as a C header of plain if/else tests (70 in total) and a vote:
-  no library, no stored data. k-NN would have to keep the training windows on the board and
-  measure the distance to all of them each time. An SVM would need its support vectors and
-  kernel maths in C.
-+ *It is as accurate as the other taught models.* On the held-out sessions it scores
-  #pct(board.accuracy), next to k-NN (#pct(N.models.knn.accuracy)) and the SVM
-  (#pct(N.models.svm.accuracy)). On leave-one-session-out it scores #pct(board.loso), against
-  #pct(N.models.knn.loso) and #pct(N.models.svm.loso). With only #N.sessions.len() sessions these
-  differences are within a few windows per session, and the vote on the board narrows them.
-+ *It copes with an older calibration minute.* When the demo-room sessions were calibrated with
-  the empty minute of the session before, the forest lost less accuracy than a single tree or a
-  deeper forest.
++ *It is small and fixed on the board.* emlearn [8] writes the forest as a C header of plain
+  if/else tests and a vote, about 1.2 kB of code that runs in 2.8 µs. Its size does not grow with
+  the data. k-NN would carry all #N.windows_used training windows (about 60 kB) and compare each new
+  window with every one of them; an SVM would carry its support vectors and kernel maths in C.
++ *It is not the most accurate model here.* On the held-out sessions the SVM scores
+  #pct(N.models.svm.accuracy) and k-NN #pct(N.models.knn.accuracy) against the forest's #pct(board.accuracy); leaving one
+  session out, #pct(N.models.svm.loso), #pct(N.models.knn.loso) and #pct(board.loso). A single tree of depth 5 is close too
+  (#pct(N.models.tree_d5.loso)). With #N.sessions.len() sessions these gaps are a few windows per session. I kept
+  the forest because it is the model taught for this, it fits the board with room to spare, and the
+  vote on the screen narrows the gap.
 
-A single decision tree of depth 2 or 3 scores a few points lower. Deeper single trees fit the
-training sessions better, but learned rules with no physical meaning, such as "f1 far above the
-empty room means EMPTY". The board forest is trained on all sessions. Its C code takes the
-majority of the 10 votes, so all board numbers here are computed the same way.
+The board forest is trained on all sessions. Its C code takes the majority of the 10 votes (hard
+voting) while scikit-learn averages probabilities, so all board numbers here are computed the board's way.
 
 #figure(
   table(columns: 4, align: center,
@@ -126,34 +121,26 @@ majority of the 10 votes, so all board numbers here are computed the same way.
   caption: [Confusion matrix of the random forest on the test sessions. Recall: EMPTY
   #pct(N.recall.at(0)), STILL #pct(N.recall.at(1)), MOVING #pct(N.recall.at(2)).])
 
-On these demo-room sessions EMPTY is found almost always and STILL mostly. The weakest case is
-walking read as STILL: with the weak signal in that room, walking spreads the subcarriers less
-than at home.
+The test sessions were recorded in the demo room on the same day as four of the training
+sessions. The usual mistake is an empty room read as STILL (the weak signal described above);
+walking read as STILL comes second. A single prediction (every 0.5 s) can be wrong, so the board
+shows the most common class of its last 9 predictions. On the screen the same three sessions are
+right #pct(N.heldout_voted) of the time. Leaving one session out, the screen is right
+#pct(N.loso_shown.accuracy) of the time (EMPTY #pct(N.loso_shown.recall.at(0)), STILL #pct(N.loso_shown.recall.at(1)),
+MOVING #pct(N.loso_shown.recall.at(2))).
 
-What the calibration does is easiest to see with the vote on, leaving one session out at a time.
-Over all sessions, the forest without calibration finds EMPTY #pct(gain.raw.recall.at(0)) and STILL
-#pct(gain.raw.recall.at(1)) of the time, with calibration EMPTY #pct(gain.calibrated.recall.at(0)) and STILL
-#pct(gain.calibrated.recall.at(1)), and #pct(gain.raw.accuracy) against #pct(gain.calibrated.accuracy) overall.
-In the demo room alone EMPTY goes from #pct(N.calibration_gain_demo.raw.recall.at(0)) to
-#pct(N.calibration_gain_demo.calibrated.recall.at(0)). MOVING drops a little
-(#pct(gain.raw.recall.at(2)) to #pct(gain.calibrated.recall.at(2))), because slow walking now has to
-stand out from the empty room's own noise.
+== Sessions the model never saw
 
-== A room the model never saw
-
-The forest trained on all sessions was also scored on #N.unseen.len() sessions it never trained on,
-three from another room and one more from the demo room (#N.unseen.map(u => u.file).join(", ")),
-#N.unseen.map(u => u.windows).sum() windows in total, each calibrated on its own EMPTY block:
-#pct(N.unseen_raw) correct for single predictions. A single prediction (every 0.5 s) can be wrong,
-so the board shows the most common class of its last 9 predictions. This lifts the score to
-#pct(N.unseen_voted). The same forest without calibration reaches #pct(N.unseen_voted_uncalibrated) on these sessions.
+The forest trained on all sessions was also scored on sessions kept out of training. In a room it
+never trained on (#N.unseen.filter(u => u.file.contains("room2")).map(u => u.file).join(", ")), the screen is right #pct(N.room2_voted) of
+the time. One more session in the demo room (#s17.file, #s17.windows windows) scores #pct(s17.voted) on the screen,
+mostly because its empty room reads as STILL.
 
 == Two tests at the edge of the sensing zone
 
 - *Someone walking in the corridor, room empty.* For #N.corridor_shown.len() recordings of three minutes
   each I walked in the corridor outside the closed door. The screen showed EMPTY
-  #pct(N.corridor_shown.at(0).at(0)) and #pct(N.corridor_shown.at(1).at(0)) of the time, STILL most of the
-  rest. Wi-Fi goes through the wall, so moving close to the door can show as presence.
+  #N.corridor_shown.map(c => pct(c.at(0))).join(", ") of the time, STILL most of the rest. Wi-Fi goes through the wall, so moving close to the door can show as presence.
 - *Someone sitting still 2 m behind the board.* Behind the board, off the path to the laptop,
   the screen showed EMPTY #pct(N.behind_shown.at(0)) of the time. A still person is only seen near
   the path between the laptop and the board.
@@ -162,18 +149,19 @@ so the board shows the most common class of its last 9 predictions. This lifts t
 
 The board computes the four features of every window, calls the forest and shows the voted class
 on the SH1106 screen together with the BOOT label, the frame count, the RSSI and the motion
-feature. It joins the hotspot again by itself about 9 s after a hotspot restart. A new model
-(after a calibration minute) is uploaded over the hotspot in about 20 s with `tools/ota.sh`.
+feature. It joins the hotspot again by itself about 9 s after a hotspot restart, as in the KIOS
+lab's reconnect loop [5]. A new model is uploaded over the hotspot in about 20 s with `tools/ota.sh`.
 
 The cost on the board was measured on the ESP32-S3 at 240 MHz. A test firmware ran the same
 feature code (`csi_features.h`) and forest (`presence_model.h`) 2000 times on random windows and
-timed them with `micros()`. RAM and flash come from the PlatformIO build of the real firmware.
+timed them with `micros()`, as the machine learning lab [6] measures inference latency. RAM and
+flash come from the PlatformIO build of the real firmware.
 
 #table(columns: (auto, auto), align: (left, right),
   [*What*], [*Cost*],
   [4 features from one window of 20 frames], [207 µs],
   [Random forest, one prediction], [2.8 µs],
-  [CPU time at one prediction every 0.5 s], [under 0.1 %],
+  [Model CPU time at one prediction every 0.5 s], [under 0.1 %],
   [Forest code size], [1.2 kB],
   [Whole firmware, RAM], [51.7 of 327.7 kB (16 %)],
   [Whole firmware, flash], [786 kB of 3.3 MB (24 %)],
@@ -185,13 +173,13 @@ could predict far more often. Wi-Fi delivers about 19 frames per second, so the 
 = Limits
 
 - Few sessions (#N.sessions.len()) and one person. The model learns the path between the laptop and the board,
-  so a moved board needs a new calibration minute.
-- The calibration minute must be recent and the room empty during it. A baseline from an earlier
-  session can make things worse, and at a demo it has to be recorded before the audience comes in.
+  so a moved board or a new room can need new recordings.
+- An empty room with a weak signal or a busy channel can read as STILL. The laptop's own traffic
+  on the hotspot makes this worse, so it should stay quiet during use.
 - Movement is seen through walls and off to the side, a still person only near the path.
 - A cable or metal object next to the board changes the amplitude by itself and was seen as false movement.
-- STILL stays the hardest class. A stronger signal (board closer to the laptop) and more data
-  would help most.
+- EMPTY in a weak-signal room is the hardest case. A stronger signal (board closer to the laptop)
+  and more data would help most.
 - Pre-trained models and public datasets were not used for training. A public ESP32 CSI set was
   tried as extra data and lowered the score, so it is left out.
 
@@ -200,12 +188,35 @@ could predict far more often. Wi-Fi delivers about 19 frames per second, so the 
 ```
 sh tools/hotspot.sh                      # laptop hotspot the board joins
 python tools/capture_wifi.py ...         # record a session to data/presence/
-python tools/presence_train.py           # compare models
-python tools/presence_calibrate.py ...   # board model from an empty-room minute
+python tools/presence_train.py           # compare models, write the board model
 sh tools/ota.sh                          # upload it over the hotspot
 python tools/presence_numbers.py         # numbers and plot for this report
 typst compile --root . report/report.typ   # this report
 ```
+
+= References
+
+Course material (EPL428 IoT Programming, University of Cyprus, fall 2026):
+
++ Lecture 14, "Nonlinear time series analysis", slide 78: random forest (`RandomForestRegressor`).
++ Lecture 15, "Time series classification and clustering": accuracy and train/test split (slide 7),
+  F1 score (slide 8), `KNeighborsClassifier` (slide 53), ESP32-S3 motion classification with
+  window statistics as features (slides 97 to 100).
++ Lab 5 project, `LabSupport.cpp`: board start-up and OLED screen.
++ Lab 3: `millis()` lockout for a button (shake counter).
++ KIOS IoT lab: Wi-Fi connection and reconnection (`initWiFi`, `maintainWiFi`).
++ Lab "Machine learning on the LilyGo T-Beam S3 Supreme": training on a computer, inference on the
+  board, measuring inference latency.
+
+Other sources:
+
+#set enum(start: 7)
++ Espressif Systems, ESP-IDF Programming Guide v4.4 (ESP32-S3), "Wi-Fi Channel State Information" and
+  "ICMP Echo". https://docs.espressif.com/projects/esp-idf/en/v4.4/esp32s3/
++ J. Nordby et al., "emlearn: Machine Learning inference engine for Microcontrollers and Embedded
+  Devices", Zenodo, 2019. https://doi.org/10.5281/zenodo.2589394
++ F. Pedregosa et al., "Scikit-learn: Machine Learning in Python", _JMLR_ 12, 2825--2830, 2011.
++ L. Breiman, "Random Forests", _Machine Learning_ 45(1), 5--32, 2001. https://doi.org/10.1023/A:1010933404324
 
 = AI assistance
 
