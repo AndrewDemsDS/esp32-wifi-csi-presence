@@ -17,8 +17,6 @@ WINDOW = 20
 HOP = 10
 AMP_COLUMNS = [f"a{i}" for i in range(64)]
 FEATURES = ["f0_motion", "f1_sc_std", "f2_rssi_std", "f3_jump"]
-
-
 COLUMNS = ["t_ms", "rssi", "label"] + AMP_COLUMNS
 
 
@@ -72,6 +70,16 @@ def window_table(paths):
         table["session"] = path
         tables.append(table)
     return pd.concat(tables, ignore_index=True)
+
+
+def trim(table):
+    # NEW: drop the first 8 s and the last 3 s of each block (one label in one session).
+    # In those seconds the person is still walking out or sitting down, so the label is wrong.
+    new_block = (table["label"] != table["label"].shift()) | (table["session"] != table["session"].shift())
+    block = new_block.cumsum()  # block number of each window: 1, 1, ..., 2, 2, ...
+    block_start = table.groupby(block)["t_ms"].transform("min")
+    block_end = table.groupby(block)["t_ms"].transform("max")
+    return table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)]
 
 
 def calibrate(table):

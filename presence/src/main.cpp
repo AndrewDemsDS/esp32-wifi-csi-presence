@@ -60,7 +60,6 @@ WiFiUDP udp;
 uint8_t windowAmp[WINDOW][SUBCARRIERS];
 int8_t windowRssi[WINDOW];
 float features[FEATURES];
-int prediction = -1;  // -1 until the first 20 frames have arrived
 // NEW: majority vote. One prediction (0.5 s) can be wrong, so the screen shows the class
 // that came up most often in the last 9 predictions (4.5 s). It changes less often.
 int lastPredictions[VOTES];
@@ -219,7 +218,7 @@ void loop() {
     // Windows start at frame 0, 10, 20, ..., the same windows the PC cuts from a session.
     if (frames >= WINDOW && frames % HOP == 0) {
       computeFeatures(windowAmp, windowRssi, features);
-      prediction = presence_model_predict(features, FEATURES);
+      const int prediction = presence_model_predict(features, FEATURES);
       // Comment line (capture.py skips it), to compare the board's features with the PC.
       Serial.printf("# P,%lu,%.6f,%.6f,%.6f,%.6f,%d\n", (unsigned long)now, features[0],
                     features[1], features[2], features[3], prediction);

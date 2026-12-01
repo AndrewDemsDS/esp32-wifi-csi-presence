@@ -17,7 +17,6 @@ from sklearn.metrics import accuracy_score, f1_score, confusion_matrix
 import presence_features as pf
 
 DATA_FOLDER = "data/presence"  # real sessions, "data/presence/sample" for the fake ones
-LABELS = ["EMPTY", "STILL", "MOVING"]
 
 # NEW: glob.glob (Python standard library) lists every .csv file in the folder, so a new
 # recording is picked up without typing its name. The course hard-codes one file name instead.
@@ -25,13 +24,7 @@ files = sorted(glob.glob(DATA_FOLDER + "/*.csv"))
 table = pf.window_table(files)
 print(len(files), "sessions,", len(table), "windows (windows that mix two labels dropped)")
 
-# NEW: also drop the first 8 s and the last 3 s of each block (one label in one session).
-# In those seconds the person is still walking out or sitting down, so the label is wrong.
-new_block = (table["label"] != table["label"].shift()) | (table["session"] != table["session"].shift())
-block = new_block.cumsum()  # block number of each window: 1, 1, ..., 2, 2, ...
-block_start = table.groupby(block)["t_ms"].transform("min")
-block_end = table.groupby(block)["t_ms"].transform("max")
-table = table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)]
+table = pf.trim(table)  # drop the first 8 s and the last 3 s of each block
 print(len(table), "windows after dropping the start and end of each block")
 table = pf.calibrate(table)  # every session shifted by its own empty-room level
 

@@ -29,15 +29,9 @@ TREES = 10  # 10 small trees vote
 DEPTH = 3   # depth 3 coped best with a calibration minute a few minutes old (2026-11-25)
 LABELS = ["EMPTY", "STILL", "MOVING"]
 
-# The training windows, with the first 8 s and the last 3 s of each block dropped (as in
-# presence_train.py).
+# The training windows, with the first 8 s and the last 3 s of each block dropped.
 files = sorted(glob.glob(DATA_FOLDER + "/*.csv"))
-table = pf.window_table(files)
-new_block = (table["label"] != table["label"].shift()) | (table["session"] != table["session"].shift())
-block = new_block.cumsum()
-block_start = table.groupby(block)["t_ms"].transform("min")
-block_end = table.groupby(block)["t_ms"].transform("max")
-table = table[(table["t_ms"] - block_start >= 8000) & (block_end - table["t_ms"] >= 3000)].copy()
+table = pf.trim(pf.window_table(files))
 
 # Shift each session by the median of its own EMPTY windows.
 table = pf.calibrate(table)

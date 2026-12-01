@@ -10,7 +10,6 @@ import glob
 import json
 import os
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
@@ -29,16 +28,6 @@ CALIB_FILE = "data/presence/empty/e03.csv"
 BEHIND_FILE = "data/presence/test/s18_still_behind.csv"
 PLOT_SESSION = "data/presence/s11_demo.csv"  # demo room, 2026-11-25, EMPTY then STILL then MOVING
 VOTES = 9  # same as VOTES in presence/src/main.cpp
-LABELS = ["EMPTY", "STILL", "MOVING"]
-
-
-def trim(table):
-    # Same as presence_train.py: drop the first 8 s and the last 3 s of each block.
-    new_block = (table["label"] != table["label"].shift()) | (table["session"] != table["session"].shift())
-    block = new_block.cumsum()
-    start = table.groupby(block)["t_ms"].transform("min")
-    end = table.groupby(block)["t_ms"].transform("max")
-    return table[(table["t_ms"] - start >= 8000) & (end - table["t_ms"] >= 3000)]
 
 
 def vote(predictions):
@@ -52,7 +41,7 @@ def vote(predictions):
 
 files = sorted(glob.glob(TRAIN_FOLDER + "/*.csv"))
 raw = pf.window_table(files)
-uncalibrated = trim(raw)
+uncalibrated = pf.trim(raw)
 table = pf.calibrate(uncalibrated)
 X, y = table[pf.FEATURES].values, table["label"].values
 
@@ -96,7 +85,6 @@ for name, clf in models.items():
         cm = confusion_matrix(test["label"], pred, labels=[0, 1, 2])
 
 
-
 def loso_voted(tab, scored=None):
     # Leave one session out with the board model, scored after the vote: overall and per class.
     # scored: only these sessions count (all of them when None).
@@ -125,7 +113,7 @@ unseen = []
 for f in TEST_FILES:
     if not os.path.exists(f):
         continue
-    t = pf.calibrate(trim(pf.window_table([f])))
+    t = pf.calibrate(pf.trim(pf.window_table([f])))
     pred = list(board_predict(clf, t[pf.FEATURES].values))
     unseen.append({"file": os.path.basename(f), "windows": len(t),
                    "raw": accuracy_score(t["label"], pred),
@@ -134,7 +122,7 @@ for f in TEST_FILES:
 plain = RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0).fit(uncalibrated[pf.FEATURES].values, y)
 plain_hits = 0
 for u, f in zip(unseen, TEST_FILES):
-    t = trim(pf.window_table([f]))
+    t = pf.trim(pf.window_table([f]))
     right = (np.array(vote(list(board_predict(plain, t[pf.FEATURES].values)))) == t["label"].values).sum()
     u["voted_uncalibrated"] = float(right / len(t))
     plain_hits += right
