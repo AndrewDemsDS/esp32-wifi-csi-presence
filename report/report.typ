@@ -165,6 +165,23 @@ on the SH1106 screen together with the BOOT label, the frame count, the RSSI and
 feature. It joins the hotspot again by itself about 9 s after a hotspot restart. A new model
 (after a calibration minute) is uploaded over the hotspot in about 20 s with `tools/ota.sh`.
 
+The cost on the board was measured on the ESP32-S3 at 240 MHz. A test firmware ran the same
+feature code (`csi_features.h`) and forest (`presence_model.h`) 2000 times on random windows and
+timed them with `micros()`. RAM and flash come from the PlatformIO build of the real firmware.
+
+#table(columns: (auto, auto), align: (left, right),
+  [*What*], [*Cost*],
+  [4 features from one window of 20 frames], [207 µs],
+  [Random forest, one prediction], [2.8 µs],
+  [CPU time at one prediction every 0.5 s], [under 0.1 %],
+  [Forest code size], [1.2 kB],
+  [Whole firmware, RAM], [51.7 of 327.7 kB (16 %)],
+  [Whole firmware, flash], [786 kB of 3.3 MB (24 %)],
+)
+
+Almost all of the time goes to the features. The forest is a few comparisons per tree, so the board
+could predict far more often. Wi-Fi delivers about 19 frames per second, so the frame rate sets the limit.
+
 = Limits
 
 - Few sessions (#N.sessions.len()) and one person. The model learns the path between the laptop and the board,
