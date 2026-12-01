@@ -32,7 +32,7 @@ second. Every score is on whole sessions the model did not train on.
 |---|---|
 | Held-out sessions (s11 to s13), single predictions | 0.81 |
 | The same, on the screen (vote over 9 predictions) | 0.91 |
-| Leave one session out, on the screen | 0.80 |
+| Leave one session out, on the screen | 0.81 |
 | A room it never trained on (3 sessions), on the screen | 0.81 |
 
 On the held-out sessions the recall is 0.71 for EMPTY, 0.94 for STILL and 0.82 for MOVING. The
