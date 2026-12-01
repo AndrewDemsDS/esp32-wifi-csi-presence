@@ -33,8 +33,7 @@ LABELS = ["EMPTY", "STILL", "MOVING"]
 files = sorted(glob.glob(DATA_FOLDER + "/*.csv"))
 table = pf.trim(pf.window_table(files))
 
-# Shift each session by the median of its own EMPTY windows.
-table = pf.calibrate(table)
+table = pf.calibrate(table)  # each session shifted by the median of its own EMPTY windows
 
 model = RandomForestClassifier(n_estimators=TREES, max_depth=DEPTH, random_state=0)
 model.fit(table[pf.FEATURES].values, table["label"].values)

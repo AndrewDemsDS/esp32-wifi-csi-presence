@@ -15,26 +15,17 @@
 #include "board.h"
 #include "secrets.h"
 #include "csi_features.h"
-// NEW: the random forest (lecture 14), written as C code by emlearn (presence_model_predict()).
-// Where from: tools/presence_calibrate.py trains it with scikit-learn and converts it with
-// emlearn.convert(..., method='inline', dtype='float'). Why: the course only runs emlearn
-// from MicroPython (emlearn_trees.mpy), but CSI is only available in C (see esp_wifi.h below).
-// Nearest taught code: the TensorFlow Lite sine model in the ML lab example, also a model
-// trained on the PC and compiled into the firmware.
+// NEW: the random forest (lecture 14) as C code, written by emlearn in tools/presence_calibrate.py.
+// The course runs emlearn only in MicroPython, but CSI can only be read in C.
 #include "presence_model.h"
-// NEW: ESP-IDF Wi-Fi functions, part of the ESP32 Arduino core (no extra library).
-// Where from: ESP-IDF v4.4 docs, "Wi-Fi Channel State Information".
-// Why: the Arduino WiFi class taught in the KIOS lab has no CSI function. Only this lower
-// layer gives the 64 subcarrier values.
+// NEW: ESP-IDF Wi-Fi functions (part of the ESP32 Arduino core). The Arduino WiFi class
+// from the KIOS lab has no CSI function, only this lower layer gives the 64 subcarriers.
 #include <esp_wifi.h>
-// NEW: ping, also part of the ESP32 Arduino core.
-// Where from: ESP-IDF v4.4 docs, "ICMP Echo" (esp_ping_new_session).
-// Why: CSI only arrives when the hotspot sends us a packet. A steady ping makes it answer
-// 20 times a second, so the samples come at a regular rate.
+// NEW: ESP-IDF ping. CSI only arrives when the hotspot sends us a packet, so a ping every
+// 50 ms makes it answer 20 times a second.
 #include <ping/ping_sock.h>
-// NEW: over-the-air update, part of the ESP32 Arduino core (ArduinoOTA example BasicOTA).
-// Why: a new model only changes presence_model.h, and the board sits on a charger 2 to 3 m
-// from the laptop. With OTA, tools/ota.sh uploads over the hotspot instead of a USB cable.
+// NEW: over-the-air update (ArduinoOTA BasicOTA example), so tools/ota.sh can send a new
+// model over the hotspot instead of a USB cable.
 #include <ArduinoOTA.h>
 
 constexpr uint32_t PING_INTERVAL_MS = 50;  // 20 pings per second
@@ -227,6 +218,7 @@ void loop() {
       lastPredictions[predictions % VOTES] = prediction;
       predictions++;
       int counts[3] = {0, 0, 0};
+      // Before the first 9 predictions, only the slots filled so far are counted.
       for (int i = 0; i < VOTES && i < (int)predictions; ++i) counts[lastPredictions[i]]++;
       shown = prediction;  // on a tie the newest prediction wins
       for (int c = 0; c < 3; ++c) {

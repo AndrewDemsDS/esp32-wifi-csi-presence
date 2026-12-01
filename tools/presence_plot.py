@@ -25,9 +25,7 @@ plt.title(SESSION_FILE)
 plt.legend(loc="best")
 plt.grid()
 
-# NEW: the course runs plots in a notebook, where they show under the cell. This is a plain
-# script, so plt.savefig (matplotlib docs) writes the plot to a PNG file for the report, and
-# os.makedirs (Python standard library) first creates the results folder if it is missing.
+# NEW: the course shows plots in a notebook. This is a script, so plt.savefig writes a PNG.
 os.makedirs("results", exist_ok=True)
 plt.savefig("results/presence_plot.png")
 print("saved results/presence_plot.png")

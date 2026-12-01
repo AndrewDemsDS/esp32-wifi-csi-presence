@@ -21,10 +21,8 @@ COLUMNS = ["t_ms", "rssi", "label"] + AMP_COLUMNS
 
 
 def load_session(path):
-    # NEW: read_csv options not shown in class. comment="#" skips the board's comment lines.
-    # header=None with names=COLUMNS gives the column names here, so a file still loads when
-    # capture.py started after the board printed its header line. If the header line is in
-    # the file, the row filter below removes it, and reset_index numbers the rows from 0 again.
+    # NEW: comment="#" skips the board's comment lines. names=COLUMNS works whether or not the
+    # file has the header line; if it does, the next line drops it.
     frames = pd.read_csv(path, comment="#", header=None, names=COLUMNS)
     frames = frames[frames["t_ms"] != "t_ms"]
     return frames.astype(int).reset_index(drop=True)
@@ -50,7 +48,7 @@ def session_windows(frames, keep_mixed=False):
     t_ms = frames["t_ms"].values
 
     rows = []
-    for start in range(0, len(frames) - WINDOW + 1, HOP):
+    for start in range(0, len(frames) - WINDOW + 1, HOP):  # 0, 10, 20, ... like the board
         end = start + WINDOW
         if np.all(labels[start:end] == labels[start]):
             label = labels[start]

@@ -49,11 +49,8 @@ void beginBoard() {
     while (true) delay(20);
   }
   oled.setI2CAddress(address << 1);  // U8g2 expects the shifted address
-  // NEW: 400 kHz instead of the 100 kHz in Lab 5 (same call, only the number changes).
-  // Why: sending the full screen at 100 kHz takes about 90 ms, so loop() misses 1 to 2 CSI
-  // frames (one arrives every 50 ms) at each redraw. 400 kHz is about 4 times faster.
-  // Where from: U8g2 reference for setBusClock(). 400 kHz is I2C fast mode, which the SH1106
-  // display and the other chips on this bus support.
+  // NEW: 400 kHz instead of the 100 kHz in Lab 5. At 100 kHz a full redraw takes about 90 ms,
+  // so loop() would miss 1 to 2 CSI frames (one every 50 ms) at each redraw.
   oled.setBusClock(400000);
   Wire.end();                        // U8g2 sets up the pins itself, release the probe bus first
   oled.begin();
