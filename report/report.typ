@@ -110,8 +110,9 @@ deep. Each tree votes for a class and the class with the most votes wins.
   #pct(N.models.svm.accuracy) and k-NN #pct(N.models.knn.accuracy) against the forest's #pct(board.accuracy); leaving one
   session out, #pct(N.models.svm.loso), #pct(N.models.knn.loso) and #pct(board.loso). A single tree of depth 5 is close too
   (#pct(N.models.tree_d5.loso)), and emlearn could export it as well. There is no accuracy reason
-  for the forest: I kept it because it is the model taught in lecture 14 and it fits the board with
-  room to spare. With #N.sessions.len() sessions these gaps are a few windows per session.
+  for the forest, and the SVM and k-NN were taught too (lecture 15 [2]). I kept the forest because it
+  suits the board: its size is fixed, it runs in microseconds, and each decision can be traced
+  through its trees. With #N.sessions.len() sessions these gaps are a few windows per session.
 
 The board forest is trained on all sessions. Its C code takes the majority of the 10 votes (hard
 voting) while scikit-learn averages probabilities, so all board numbers here are computed the board's way.
